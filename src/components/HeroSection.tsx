@@ -1,11 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  Move3d,
+  Pause,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 import { siteConfig } from "@/config/site";
 import { buildWhatsAppUrl, formatGeneralConsultMessage } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "@/components/icons/BrandMarks";
+import type { AvatarViewPreset } from "@/components/DeveloperAvatar3D";
 
 const DeveloperAvatar3D = dynamic(
   () =>
@@ -15,138 +24,257 @@ const DeveloperAvatar3D = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[510px] w-full flex-col items-center justify-center rounded-[2rem] border border-[#26282e] bg-[#141519]">
+      <div className="flex h-full w-full flex-col items-center justify-center">
         <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#2c2f38] border-t-[#E5A93C]" />
         <p className="mt-3 font-mono text-xs text-zinc-400">
-          Memuat karakter 3D developer...
+          Menyiapkan panggung 3D...
         </p>
       </div>
     ),
   }
 );
 
-const TRUST_STATS = [
+const STUDIO_METRICS = [
   { value: "60+", label: "Project Selesai" },
-  { value: "60 FPS", label: "Map Anti-Lag" },
-  { value: "< 10 mnt", label: "Respon WhatsApp" },
-  { value: "100%", label: "Harga Transparan" },
+  { value: "60 FPS", label: "Optimasi Map" },
+  { value: "< 10 mnt", label: "Respon WA" },
+  { value: "Rp 250rb", label: "Mulai Dari" },
 ];
 
 export function HeroSection() {
+  const [viewPreset, setViewPreset] = useState<AvatarViewPreset>("front");
+  const [viewTrigger, setViewTrigger] = useState(0);
+  const [autoSpin, setAutoSpin] = useState(true);
+  const [resetTrigger, setResetTrigger] = useState(0);
+
   const consultWaUrl = buildWhatsAppUrl(
     formatGeneralConsultMessage(
       "Konsultasi Jasa Pembuatan Map Roblox / Website"
     )
   );
 
+  const handleViewPreset = (preset: AvatarViewPreset) => {
+    setViewPreset(preset);
+    setAutoSpin(false);
+    setViewTrigger((n) => n + 1);
+  };
+
+  const handleReset = () => {
+    setViewPreset("front");
+    setAutoSpin(true);
+    setResetTrigger((n) => n + 1);
+  };
+
   return (
-    <section className="relative overflow-hidden pt-10 pb-20 sm:pt-14 lg:pt-16 lg:pb-24">
-      {/* Clean subtle architectural grid (no neon purple/cyan AI blobs) */}
+    <section className="relative flex min-h-[calc(100vh-4rem)] flex-col justify-between overflow-hidden border-b border-[#1d1f26] pt-6 pb-8 sm:pt-8">
+      {/* Subtle architectural blueprint grid + soft studio spotlight behind centered avatar */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-studio-grid [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_80%)]"
+        className="pointer-events-none absolute inset-0 bg-studio-grid [mask-image:radial-gradient(ellipse_at_center,black_38%,transparent_80%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 right-1/4 h-80 w-80 rounded-full bg-[#E5A93C]/[0.07] blur-[120px]"
+        className="pointer-events-none absolute top-1/2 left-1/2 h-[34rem] w-[34rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(244,242,238,0.08)_0%,rgba(229,169,60,0.04)_42%,transparent_72%)] blur-2xl"
       />
 
-      <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-          {/* Left Column: Crisp Editorial Copy */}
-          <div className="lg:col-span-6">
-            {/* Direct Developer Badge with Real Avatar Thumbnail */}
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-[#282a32] bg-[#14151a] py-1.5 pr-4 pl-1.5">
-              <div className="relative h-7 w-7 overflow-hidden rounded-full border border-[#3a3d48]">
-                <Image
-                  src="/images/dev-avatar.jpg"
-                  alt="Avatar Developer YokaLoop"
-                  fill
-                  sizes="28px"
-                  className="object-cover object-top"
-                  priority
-                />
-              </div>
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#25D366] opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#25D366]" />
-              </span>
-              <span className="text-xs font-medium text-zinc-300">
-                Open Slot • Langsung sama Developer
-              </span>
-            </div>
+      {/* Top Editorial Status Bar */}
+      <div className="relative z-20 mx-auto flex w-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6 lg:px-8">
+        <div className="inline-flex items-center gap-2.5 rounded-full border border-[#282a32] bg-[#14151a]/90 py-1.5 pr-4 pl-1.5 backdrop-blur-md">
+          <div className="relative h-6 w-6 overflow-hidden rounded-full border border-[#3a3d48]">
+            <Image
+              src="/images/dev-avatar.jpg"
+              alt="Avatar Developer YokaLoop"
+              fill
+              sizes="24px"
+              className="object-cover object-top"
+              priority
+            />
+          </div>
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#25D366] opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#25D366]" />
+          </span>
+          <span className="font-mono text-[11px] font-medium tracking-wide text-zinc-300 uppercase">
+            Open Slot • Direct Studio Developer
+          </span>
+        </div>
 
-            <h1 className="mt-6 font-display text-4xl leading-[1.07] font-bold tracking-tight text-[#F4F2EE] sm:text-5xl lg:text-[3.35rem]">
-              Jasa Buat{" "}
-              <span className="underline decoration-[#E5A93C] decoration-[3px] underline-offset-8">
-                Map Roblox
-              </span>{" "}
-              & Website Modern Kualitas Studio.
-            </h1>
+        {/* Crisp Centered Super-Title above/framing the 3D Stage */}
+        <h1 className="mt-4 max-w-3xl font-display text-3xl leading-[1.06] font-bold tracking-tight text-[#F4F2EE] sm:text-5xl lg:text-[3.35rem]">
+          Map{" "}
+          <span className="underline decoration-[#E5A93C] decoration-[3px] underline-offset-8">
+            Roblox
+          </span>{" "}
+          & Website Kualitas Studio.
+        </h1>
+      </div>
 
-            <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400">
-              Dikerjakan langsung dengan detail rapi—mulai dari map Obby,
-              Simulator, Roleplay 60 FPS hingga website Next.js yang kencang dan
-              gratis deploy di Vercel. Harga sudah tertera jelas, tinggal klik
-              paket dan lanjut chat WhatsApp.
+      {/* ================= CENTERSTAGE 3D EDITORIAL SHOWCASE ================= */}
+      <div className="relative mx-auto mt-2 flex w-full max-w-7xl flex-1 items-center px-4 sm:px-6 lg:px-8">
+        {/* Monumental Editorial Typography layered BEHIND the 3D Avatar */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-1/2 z-0 hidden -translate-y-1/2 flex-col items-center justify-center select-none lg:flex"
+        >
+          <span className="font-display text-[8.5rem] leading-[0.86] font-bold tracking-[-0.04em] text-[#F4F2EE]/[0.045] xl:text-[10.5rem]">
+            {siteConfig.brandName.toUpperCase()}
+          </span>
+          <span
+            className="font-display text-[6.5rem] leading-[0.9] font-bold tracking-[0.06em] text-transparent xl:text-[8.2rem]"
+            style={{
+              WebkitTextStroke: "1px rgba(244, 242, 238, 0.09)",
+            }}
+          >
+            ROBLOX • WEB
+          </span>
+        </div>
+
+        {/* 3-Column Editorial Grid: Left Copy | CENTER FRAMELESS 3D AVATAR | Right Specs & Controls */}
+        <div className="relative z-10 grid w-full items-center gap-6 lg:grid-cols-12 lg:gap-4">
+          {/* LEFT EDITORIAL TEXT COLUMN */}
+          <div className="order-2 flex flex-col items-center text-center lg:order-1 lg:col-span-4 lg:items-start lg:text-left">
+            <span className="font-mono text-[11px] tracking-[0.2em] text-[#E5A93C] uppercase">
+              01 / Studio Craft
+            </span>
+            <h2 className="mt-2.5 font-display text-xl font-bold text-[#F4F2EE] sm:text-2xl">
+              Bangun Dunia 3D & Web Siap Closing
+            </h2>
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-zinc-400">
+              Mulai dari map Obby, Simulator, Roleplay 60 FPS hingga website
+              Next.js cepat yang gratis deploy di Vercel. Harga transparan—klik
+              paket, langsung terhubung ke WhatsApp.
             </p>
 
-            {/* Quick honest highlights */}
-            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-zinc-300">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#E5A93C]" />
-                Mulai Rp 250rb
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#E5A93C]" />
-                Terima File Utuh (.rbxl / Source Code)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#E5A93C]" />
-                WA: {siteConfig.whatsappDisplay}
-              </span>
-            </div>
-
-            {/* Clean Non-AI CTAs: Crisp Bone-White Primary + Official WhatsApp Green */}
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            {/* Primary CTAs */}
+            <div className="mt-6 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row lg:w-full lg:flex-col xl:flex-row">
               <a
                 href="#harga"
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#F4F2EE] px-6 py-3.5 text-sm font-bold text-[#0C0D10] transition hover:bg-white"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F4F2EE] px-5 py-3 text-sm font-bold whitespace-nowrap text-[#0C0D10] transition hover:bg-white"
               >
-                Lihat Daftar Harga
+                Lihat Harga
                 <ArrowRight className="h-4 w-4" />
               </a>
               <a
                 href={consultWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2.5 rounded-2xl border border-[#25D366]/40 bg-[#25D366]/12 px-6 py-3.5 text-sm font-bold text-[#4ade80] transition hover:border-[#25D366] hover:bg-[#25D366] hover:text-[#09120b]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#25D366]/45 bg-[#25D366]/12 px-5 py-3 text-sm font-bold whitespace-nowrap text-[#4ade80] transition hover:border-[#25D366] hover:bg-[#25D366] hover:text-[#09120b]"
               >
                 <WhatsAppIcon className="h-4 w-4" />
-                Chat WA ({siteConfig.whatsappDisplay})
+                Chat WA
               </a>
             </div>
+          </div>
 
-            {/* Clean Studio Stats */}
-            <div className="mt-10 grid grid-cols-2 gap-4 border-t border-[#22242c] pt-7 sm:grid-cols-4">
-              {TRUST_STATS.map((stat) => (
-                <div key={stat.label}>
-                  <div className="font-mono text-xl font-bold text-[#F4F2EE] sm:text-2xl">
-                    {stat.value}
+          {/* CENTER FRAMELESS 3D AVATAR STAGE */}
+          <div className="order-1 relative mx-auto h-[380px] w-full max-w-[440px] sm:h-[430px] lg:order-2 lg:col-span-4 lg:h-[465px] lg:max-w-none">
+            <DeveloperAvatar3D
+              viewPreset={viewPreset}
+              viewTrigger={viewTrigger}
+              autoSpin={autoSpin}
+              resetTrigger={resetTrigger}
+            />
+
+            {/* Floating minimal drag cue cleanly clear of the amber floor ring */}
+            <div className="pointer-events-none absolute -bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0d0e12]/85 px-3 py-1 font-mono text-[10px] tracking-wide whitespace-nowrap text-zinc-300 backdrop-blur-md">
+              <Move3d className="h-3.5 w-3.5 text-[#E5A93C]" />
+              Drag untuk putar 360°
+            </div>
+          </div>
+
+          {/* RIGHT EDITORIAL SPEC & 3D CONTROL COLUMN */}
+          <div className="order-3 flex flex-col items-center text-center lg:col-span-4 lg:items-end lg:text-right">
+            <span className="font-mono text-[11px] tracking-[0.2em] text-zinc-500 uppercase">
+              02 / Spesifikasi Studio
+            </span>
+
+            {/* Clean Editorial Metrics Grid */}
+            <div className="mt-3 grid w-full max-w-xs grid-cols-2 gap-3">
+              {STUDIO_METRICS.map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-2xl border border-[#23252d] bg-[#131419]/85 px-4 py-3 text-left backdrop-blur-sm"
+                >
+                  <div className="font-mono text-lg font-bold text-[#F4F2EE]">
+                    {item.value}
                   </div>
-                  <div className="mt-0.5 text-xs text-zinc-500">
-                    {stat.label}
+                  <div className="mt-0.5 text-[11px] text-zinc-500">
+                    {item.label}
                   </div>
                 </div>
               ))}
             </div>
-          </div>
 
-          {/* Right Column: Interactive 3D Developer Avatar Stage */}
-          <div className="lg:col-span-6">
-            <DeveloperAvatar3D />
+            {/* Minimal Interactive 3D Camera Controls */}
+            <div className="mt-4 w-full max-w-xs rounded-2xl border border-[#23252d] bg-[#131419]/90 p-3 backdrop-blur-sm">
+              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 uppercase">
+                <span>Kontrol Avatar 3D</span>
+                <span className="text-[#E5A93C]">GLB Live</span>
+              </div>
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleViewPreset("front")}
+                  className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    viewPreset === "front" && !autoSpin
+                      ? "bg-[#F4F2EE] text-[#0C0D10]"
+                      : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09]"
+                  }`}
+                >
+                  Depan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleViewPreset("back")}
+                  className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    viewPreset === "back" && !autoSpin
+                      ? "bg-[#F4F2EE] text-[#0C0D10]"
+                      : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09]"
+                  }`}
+                >
+                  Belakang
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoSpin((prev) => !prev)}
+                  title={autoSpin ? "Jeda putaran" : "Putar otomatis"}
+                  className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] p-2 text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+                >
+                  {autoSpin ? (
+                    <Pause className="h-3.5 w-3.5" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  title="Reset sudut"
+                  className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] p-2 text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
+      </div>
+
+      {/* Bottom Subtle Scroll & Contact Strip */}
+      <div className="relative z-20 mx-auto mt-5 flex w-full max-w-7xl items-center justify-between px-4 text-xs text-zinc-500 sm:px-6 lg:px-8">
+        <span className="font-mono text-[11px]">
+          WA Direct: <span className="text-zinc-300">{siteConfig.whatsappDisplay}</span>
+        </span>
+        <a
+          href="#harga"
+          className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-400 transition hover:text-[#F4F2EE]"
+        >
+          Scroll ke Daftar Harga
+          <ArrowDown className="h-3.5 w-3.5 text-[#E5A93C]" />
+        </a>
+        <span className="hidden font-mono text-[11px] sm:inline">
+          File .rbxl & Next.js Vercel Ready
+        </span>
       </div>
     </section>
   );
