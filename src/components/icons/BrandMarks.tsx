@@ -1,41 +1,18 @@
 import type { SVGProps } from "react";
+import Image from "next/image";
 
-export function YokaLoopLogo({ className = "h-8 w-8" }: { className?: string }) {
+export function YokaLoopLogo({ className = "h-9 w-9" }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 40 40"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect
-        x="2"
-        y="2"
-        width="36"
-        height="36"
-        rx="10"
-        fill="#16181D"
-        stroke="#32353F"
-        strokeWidth="1.8"
+    <span className={`relative inline-block shrink-0 ${className}`}>
+      <Image
+        src="/images/yokaloop-logo.png"
+        alt="Logo YokaLoop"
+        fill
+        sizes="64px"
+        className="object-contain"
+        priority
       />
-      {/* Tilted Roblox-inspired geometric block mark in bone white & warm amber */}
-      <path
-        d="M14.5 11.2L27.8 14.9L24.5 28.2L11.2 24.5L14.5 11.2Z"
-        stroke="#F4F2EE"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-      <rect
-        x="17.5"
-        y="17.5"
-        width="5"
-        height="5"
-        rx="1"
-        transform="rotate(15 20 20)"
-        fill="#E5A93C"
-      />
-    </svg>
+    </span>
   );
 }
 
