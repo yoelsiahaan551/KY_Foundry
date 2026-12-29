@@ -170,7 +170,7 @@ export function DeveloperAvatar3D({
     // Load User's Exact Posed Avatar GLB completely intact (zero splitting, zero holes)
     const loader = new GLTFLoader();
     loader.load(
-      "/models/avatar-yoel.glb?v=2",
+      "/models/avatar-yoel.glb?v=3",
       (gltf) => {
         if (isDisposed) return;
 
