@@ -5,15 +5,6 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-export type AvatarViewPreset = "front" | "back";
-
-interface DeveloperAvatar3DProps {
-  viewPreset: AvatarViewPreset;
-  viewTrigger: number;
-  autoSpin: boolean;
-  resetTrigger: number;
-}
-
 function createContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -29,36 +20,10 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
-export function DeveloperAvatar3D({
-  viewPreset,
-  viewTrigger,
-  autoSpin,
-  resetTrigger,
-}: DeveloperAvatar3DProps) {
+export function DeveloperAvatar3D() {
   const mountRef = useRef<HTMLDivElement>(null);
-  const targetRotYRef = useRef(-0.04);
-  const targetRotXRef = useRef(0.03);
-  const autoSpinRef = useRef(autoSpin);
-
-  const [isDragging, setIsDragging] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    autoSpinRef.current = autoSpin;
-  }, [autoSpin]);
-
-  useEffect(() => {
-    if (viewTrigger === 0) return;
-    targetRotXRef.current = 0.03;
-    targetRotYRef.current = viewPreset === "front" ? -0.04 : Math.PI - 0.04;
-  }, [viewPreset, viewTrigger]);
-
-  useEffect(() => {
-    if (resetTrigger === 0) return;
-    targetRotYRef.current = -0.04;
-    targetRotXRef.current = 0.03;
-  }, [resetTrigger]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -68,13 +33,11 @@ export function DeveloperAvatar3D({
     const width = container.clientWidth || 520;
     const height = container.clientHeight || 480;
 
-    // Scene & Camera — generous framing for outstretched posed limbs
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 100);
-    camera.position.set(0, 0.32, 11.6);
+    camera.position.set(0, 0.32, 11.4);
     camera.lookAt(0, -0.06, 0);
 
-    // Frameless transparent WebGL Renderer (with safe fallback for stricter mobile/in-app browsers)
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -86,10 +49,11 @@ export function DeveloperAvatar3D({
       try {
         renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
       } catch {
-        setLoadError("Browser ini belum mengaktifkan WebGL 3D.");
+        setLoadError("Browser ini belum mendukung WebGL 3D.");
         return;
       }
     }
+
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -99,7 +63,6 @@ export function DeveloperAvatar3D({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // Subtle Studio IBL Environment (guarded so limited WebGL devices still render cleanly)
     let envTarget: THREE.WebGLRenderTarget | null = null;
     try {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -110,10 +73,9 @@ export function DeveloperAvatar3D({
       roomEnv.dispose();
       pmremGenerator.dispose();
     } catch {
-      // Fallback to 3-point directional lighting only
+      // Fallback to directional studio lights
     }
 
-    // Moody Dark-Studio 3-Point Lighting
     const hemiLight = new THREE.HemisphereLight(0xf3eee6, 0x101218, 0.3);
     scene.add(hemiLight);
 
@@ -133,13 +95,12 @@ export function DeveloperAvatar3D({
     rimLight.position.set(-2.2, 4.8, -6.5);
     scene.add(rimLight);
 
-    // Root turntable
-    const turntable = new THREE.Group();
-    scene.add(turntable);
+    const stageGroup = new THREE.Group();
+    stageGroup.rotation.set(0.03, -0.04, 0);
+    scene.add(stageGroup);
 
     const FLOOR_Y = -2.42;
 
-    // Grounded soft floating shadow
     const contactShadowTex = createContactShadowTexture();
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(4.2, 4.2),
@@ -151,38 +112,25 @@ export function DeveloperAvatar3D({
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = FLOOR_Y;
-    turntable.add(shadowPlane);
+    stageGroup.add(shadowPlane);
 
     const floorRing = new THREE.Mesh(
       new THREE.RingGeometry(1.82, 1.865, 72),
       new THREE.MeshBasicMaterial({
         color: 0xe5a93c,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.38,
         side: THREE.DoubleSide,
       })
     );
     floorRing.rotation.x = -Math.PI / 2;
     floorRing.position.y = FLOOR_Y + 0.006;
-    turntable.add(floorRing);
+    stageGroup.add(floorRing);
 
-    const outerSubtleRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.22, 2.24, 72),
-      new THREE.MeshBasicMaterial({
-        color: 0xf4f2ee,
-        transparent: true,
-        opacity: 0.1,
-        side: THREE.DoubleSide,
-      })
-    );
-    outerSubtleRing.rotation.x = -Math.PI / 2;
-    outerSubtleRing.position.y = FLOOR_Y + 0.004;
-    turntable.add(outerSubtleRing);
+    const renderScene = () => {
+      renderer.render(scene, camera);
+    };
 
-    const modelWrapper = new THREE.Group();
-    turntable.add(modelWrapper);
-
-    // Load User's Exact Posed Avatar GLB completely intact (zero splitting, zero holes)
     const loader = new GLTFLoader();
     loader.load(
       "/models/avatar-yoel.glb?v=3",
@@ -213,7 +161,7 @@ export function DeveloperAvatar3D({
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
-        const targetHeight = 4.45;
+        const targetHeight = 4.5;
         const scale = targetHeight / Math.max(size.y, 0.001);
 
         model.scale.setScalar(scale);
@@ -223,59 +171,18 @@ export function DeveloperAvatar3D({
           -center.z * scale
         );
 
-        modelWrapper.add(model);
+        stageGroup.add(model);
         setIsLoaded(true);
+        renderScene();
       },
       undefined,
       () => {
         if (isDisposed) return;
-        setLoadError("Gagal memuat model 3D avatar.");
+        setLoadError("Gagal memuat model 3D.");
       }
     );
 
-    // Interactive 360° Drag (stays completely still unless user drags or enables Play)
-    let isPointerDown = false;
-    let prevX = 0;
-    let prevY = 0;
-    let currentRotY = targetRotYRef.current;
-    let currentRotX = targetRotXRef.current;
-
-    const domEl = renderer.domElement;
-
-    const onPointerDown = (e: PointerEvent) => {
-      isPointerDown = true;
-      setIsDragging(true);
-      prevX = e.clientX;
-      prevY = e.clientY;
-      domEl.setPointerCapture(e.pointerId);
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!isPointerDown) return;
-      const dx = e.clientX - prevX;
-      const dy = e.clientY - prevY;
-      prevX = e.clientX;
-      prevY = e.clientY;
-
-      targetRotYRef.current += dx * 0.012;
-      targetRotXRef.current = Math.max(
-        -0.3,
-        Math.min(0.32, targetRotXRef.current + dy * 0.0055)
-      );
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      isPointerDown = false;
-      setIsDragging(false);
-      if (domEl.hasPointerCapture(e.pointerId)) {
-        domEl.releasePointerCapture(e.pointerId);
-      }
-    };
-
-    domEl.addEventListener("pointerdown", onPointerDown);
-    domEl.addEventListener("pointermove", onPointerMove);
-    domEl.addEventListener("pointerup", onPointerUp);
-    domEl.addEventListener("pointercancel", onPointerUp);
+    renderScene();
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -285,40 +192,15 @@ export function DeveloperAvatar3D({
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
+          renderScene();
         }
       }
     });
     resizeObserver.observe(container);
 
-    let frameId = 0;
-
-    const animate = () => {
-      frameId = requestAnimationFrame(animate);
-
-      if (!isPointerDown && autoSpinRef.current) {
-        targetRotYRef.current += 0.0036;
-      }
-
-      currentRotY += (targetRotYRef.current - currentRotY) * 0.12;
-      currentRotX += (targetRotXRef.current - currentRotX) * 0.12;
-
-      turntable.rotation.y = currentRotY;
-      turntable.rotation.x = currentRotX;
-
-      renderer.render(scene, camera);
-    };
-
-    animate();
-
     return () => {
       isDisposed = true;
-      cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
-      domEl.removeEventListener("pointerdown", onPointerDown);
-      domEl.removeEventListener("pointermove", onPointerMove);
-      domEl.removeEventListener("pointerup", onPointerUp);
-      domEl.removeEventListener("pointercancel", onPointerUp);
-
       contactShadowTex.dispose();
       envTarget?.dispose();
 
@@ -346,12 +228,7 @@ export function DeveloperAvatar3D({
 
   return (
     <div className="relative h-full w-full">
-      <div
-        ref={mountRef}
-        className={`h-full w-full select-none ${
-          isDragging ? "cursor-grabbing" : "cursor-grab"
-        }`}
-      />
+      <div ref={mountRef} className="h-full w-full select-none" />
 
       {!isLoaded && !loadError && (
         <div

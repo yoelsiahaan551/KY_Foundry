@@ -127,7 +127,7 @@ export const PRICING_PACKAGES: PricingPackage[] = [
       "Custom Terrain & multi-area (Lobby, Shop, Arena/Zone)",
       "Aset 3D custom & detail interior/eksterior proporsional",
       "Lighting sinematik (Atmosphere, Bloom, SunRays)",
-      "Optimasi StreamingEnabled agar stabil 60 FPS",
+      "Optimasi StreamingEnabled agar ringan di HP & PC",
       "Bonus basic script (Teleport / Door / Leaderboard dasar)",
     ],
     deliverables: [
@@ -357,7 +357,7 @@ export const PORTFOLIO_ITEMS: PortfolioItem[] = [
     subtitle: "Map Roleplay open-city dengan sistem distrik, neon skyline & interior toko.",
     clientType: "Komunitas Roleplay Indonesia",
     buildTime: "12 Hari",
-    metric: "60 FPS Mobile • 45K+ Visits",
+    metric: "Ringan di Mobile • 45K+ Visits",
     tags: ["Roblox Studio", "Roleplay", "Custom Lighting", "StreamingEnabled"],
     visualVariant: "roblox-cyberpunk",
   },
@@ -453,7 +453,7 @@ export const TESTIMONIALS: Testimonial[] = [
     service: "Pro World Map",
     rating: 5,
     quote:
-      "Map roleplay-nya rapi banget dan lighting-nya kerasa studio luar negeri! Yang paling penting di HP kentang tetap lancar 60 FPS, player komunitas langsung betah.",
+      "Map roleplay-nya rapi banget dan lighting-nya kerasa studio luar negeri! Yang paling penting di HP tetap lancar tanpa lag, player komunitas langsung betah.",
     initials: "RP",
     accentClass: "from-violet-500 to-fuchsia-500",
   },
