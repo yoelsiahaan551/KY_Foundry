@@ -60,6 +60,14 @@ export default function RootLayout({
       lang="id"
       className={`${plusJakarta.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} dark`}
     >
+      <head>
+        <link
+          rel="preload"
+          href="/models/avatar-yoel.glb?v=3"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-screen bg-[#0c0d10] text-[#f4f2ee] antialiased">
         {children}
       </body>

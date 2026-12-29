@@ -22,14 +22,7 @@ const DeveloperAvatar3D = dynamic(
     ),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex h-full w-full flex-col items-center justify-center">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#2c2f38] border-t-[#E5A93C]" />
-        <p className="mt-3 font-mono text-xs text-zinc-400">
-          Menyiapkan panggung 3D...
-        </p>
-      </div>
-    ),
+    loading: () => <div className="h-full w-full" aria-hidden="true" />,
   }
 );
 

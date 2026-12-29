@@ -41,7 +41,7 @@ export function DeveloperAvatar3D({
   const autoSpinRef = useRef(autoSpin);
 
   const [isDragging, setIsDragging] = useState(false);
-  const [loadProgress, setLoadProgress] = useState<number>(0);
+  const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -209,16 +209,9 @@ export function DeveloperAvatar3D({
         );
 
         modelWrapper.add(model);
-        setLoadProgress(100);
+        setIsLoaded(true);
       },
-      (progress) => {
-        if (isDisposed) return;
-        if (progress.total > 0) {
-          setLoadProgress(
-            Math.min(99, Math.round((progress.loaded / progress.total) * 100))
-          );
-        }
-      },
+      undefined,
       () => {
         if (isDisposed) return;
         setLoadError("Gagal memuat model 3D avatar.");
@@ -363,19 +356,10 @@ export function DeveloperAvatar3D({
     <div className="relative h-full w-full">
       <div
         ref={mountRef}
-        className={`h-full w-full select-none ${
-          isDragging ? "cursor-grabbing" : "cursor-grab"
-        }`}
+        className={`h-full w-full select-none transition-opacity duration-500 ${
+          isLoaded ? "opacity-100" : "opacity-0"
+        } ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
       />
-
-      {loadProgress < 100 && !loadError && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#2c2f38] border-t-[#E5A93C]" />
-          <p className="mt-3 font-mono text-xs text-zinc-400">
-            Memuat Avatar 3D... {loadProgress}%
-          </p>
-        </div>
-      )}
 
       {loadError && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center">
