@@ -22,6 +22,7 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 
 export function DeveloperAvatar3D() {
   const mountRef = useRef<HTMLDivElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -96,7 +97,6 @@ export function DeveloperAvatar3D() {
     scene.add(rimLight);
 
     const stageGroup = new THREE.Group();
-    stageGroup.rotation.set(0.03, -0.04, 0);
     scene.add(stageGroup);
 
     const FLOOR_Y = -2.42;
@@ -127,9 +127,8 @@ export function DeveloperAvatar3D() {
     floorRing.position.y = FLOOR_Y + 0.006;
     stageGroup.add(floorRing);
 
-    const renderScene = () => {
-      renderer.render(scene, camera);
-    };
+    const modelWrapper = new THREE.Group();
+    stageGroup.add(modelWrapper);
 
     const loader = new GLTFLoader();
     loader.load(
@@ -167,13 +166,12 @@ export function DeveloperAvatar3D() {
         model.scale.setScalar(scale);
         model.position.set(
           -center.x * scale,
-          FLOOR_Y + 0.22 - box.min.y * scale,
+          FLOOR_Y + 0.24 - box.min.y * scale,
           -center.z * scale
         );
 
-        stageGroup.add(model);
+        modelWrapper.add(model);
         setIsLoaded(true);
-        renderScene();
       },
       undefined,
       () => {
@@ -182,7 +180,48 @@ export function DeveloperAvatar3D() {
       }
     );
 
-    renderScene();
+    // Manual 360° drag rotation (no auto-spin, stays facing front unless dragged)
+    let isPointerDown = false;
+    let prevX = 0;
+    let prevY = 0;
+    let targetRotY = -0.04;
+    let targetRotX = 0.03;
+    let currentRotY = targetRotY;
+    let currentRotX = targetRotX;
+
+    const domEl = renderer.domElement;
+
+    const onPointerDown = (e: PointerEvent) => {
+      isPointerDown = true;
+      setIsDragging(true);
+      prevX = e.clientX;
+      prevY = e.clientY;
+      domEl.setPointerCapture(e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isPointerDown) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+
+      targetRotY += dx * 0.012;
+      targetRotX = Math.max(-0.3, Math.min(0.32, targetRotX + dy * 0.0055));
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      isPointerDown = false;
+      setIsDragging(false);
+      if (domEl.hasPointerCapture(e.pointerId)) {
+        domEl.releasePointerCapture(e.pointerId);
+      }
+    };
+
+    domEl.addEventListener("pointerdown", onPointerDown);
+    domEl.addEventListener("pointermove", onPointerMove);
+    domEl.addEventListener("pointerup", onPointerUp);
+    domEl.addEventListener("pointercancel", onPointerUp);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -192,15 +231,43 @@ export function DeveloperAvatar3D() {
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
-          renderScene();
         }
       }
     });
     resizeObserver.observe(container);
 
+    const clock = new THREE.Clock();
+    let frameId = 0;
+
+    const animate = () => {
+      frameId = requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      currentRotY += (targetRotY - currentRotY) * 0.1;
+      currentRotX += (targetRotX - currentRotX) * 0.1;
+
+      stageGroup.rotation.y = currentRotY;
+      stageGroup.rotation.x = currentRotX;
+
+      // Gentle floating levitation animation (no auto-rotation)
+      const floatWave = Math.sin(t * 1.85);
+      modelWrapper.position.y = floatWave * 0.085;
+      shadowPlane.scale.setScalar(1 - floatWave * 0.05);
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
     return () => {
       isDisposed = true;
+      cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
+      domEl.removeEventListener("pointerdown", onPointerDown);
+      domEl.removeEventListener("pointermove", onPointerMove);
+      domEl.removeEventListener("pointerup", onPointerUp);
+      domEl.removeEventListener("pointercancel", onPointerUp);
+
       contactShadowTex.dispose();
       envTarget?.dispose();
 
@@ -228,7 +295,12 @@ export function DeveloperAvatar3D() {
 
   return (
     <div className="relative h-full w-full">
-      <div ref={mountRef} className="h-full w-full select-none" />
+      <div
+        ref={mountRef}
+        className={`h-full w-full select-none ${
+          isDragging ? "cursor-grabbing" : "cursor-grab"
+        }`}
+      />
 
       {!isLoaded && !loadError && (
         <div
