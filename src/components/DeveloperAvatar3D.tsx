@@ -85,36 +85,36 @@ export function DeveloperAvatar3D({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 0.8;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // Soft Studio IBL Environment
+    // Subtle Studio IBL Environment (gentle specular reflections without washing out dark fabrics)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.68;
+    scene.environmentIntensity = 0.26;
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // 3-Point Editorial Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xfbf8f3, 0x1e2028, 0.78);
+    // Moody Dark-Studio 3-Point Lighting (preserves rich black denim & deep flannel contrast)
+    const hemiLight = new THREE.HemisphereLight(0xf3eee6, 0x101218, 0.3);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff9f0, 1.5);
-    keyLight.position.set(4.5, 7.5, 6.5);
+    const keyLight = new THREE.DirectionalLight(0xfff5e6, 0.95);
+    keyLight.position.set(4.2, 6.8, 5.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd9e3f2, 0.58);
+    const fillLight = new THREE.DirectionalLight(0xbcc8dc, 0.22);
     fillLight.position.set(-5.5, 2.5, 4);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf2ce8a, 0.92);
+    const rimLight = new THREE.DirectionalLight(0xe8b85c, 0.62);
     rimLight.position.set(-2.2, 4.8, -6.5);
     scene.add(rimLight);
 

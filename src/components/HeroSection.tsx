@@ -261,9 +261,7 @@ export function HeroSection() {
           Scroll ke Daftar Harga
           <ArrowDown className="h-3.5 w-3.5 text-[#E5A93C]" />
         </a>
-        <span className="hidden font-mono text-[11px] sm:inline">
-          File .rbxl & Next.js Vercel Ready
-        </span>
+        <span className="hidden w-44 sm:inline" aria-hidden="true" />
       </div>
     </section>
   );
