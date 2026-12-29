@@ -74,12 +74,22 @@ export function DeveloperAvatar3D({
     camera.position.set(0, 0.32, 11.6);
     camera.lookAt(0, -0.06, 0);
 
-    // Frameless transparent WebGL Renderer
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
+    // Frameless transparent WebGL Renderer (with safe fallback for stricter mobile/in-app browsers)
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+      } catch {
+        setLoadError("Browser ini belum mengaktifkan WebGL 3D.");
+        return;
+      }
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -89,14 +99,19 @@ export function DeveloperAvatar3D({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // Subtle Studio IBL Environment (gentle reflections without washing out dark fabrics)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.26;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Subtle Studio IBL Environment (guarded so limited WebGL devices still render cleanly)
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    try {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = 0.26;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    } catch {
+      // Fallback to 3-point directional lighting only
+    }
 
     // Moody Dark-Studio 3-Point Lighting
     const hemiLight = new THREE.HemisphereLight(0xf3eee6, 0x101218, 0.3);
@@ -328,7 +343,7 @@ export function DeveloperAvatar3D({
       domEl.removeEventListener("pointerleave", onPointerLeave);
 
       contactShadowTex.dispose();
-      envTarget.dispose();
+      envTarget?.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -356,10 +371,19 @@ export function DeveloperAvatar3D({
     <div className="relative h-full w-full">
       <div
         ref={mountRef}
-        className={`h-full w-full select-none transition-opacity duration-500 ${
-          isLoaded ? "opacity-100" : "opacity-0"
-        } ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`h-full w-full select-none ${
+          isDragging ? "cursor-grabbing" : "cursor-grab"
+        }`}
       />
+
+      {!isLoaded && !loadError && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+        >
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#2c2f38] border-t-[#E5A93C]/80" />
+        </div>
+      )}
 
       {loadError && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center">
