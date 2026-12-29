@@ -36,7 +36,7 @@ export function DeveloperAvatar3D({
   resetTrigger,
 }: DeveloperAvatar3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const targetRotYRef = useRef(-0.08);
+  const targetRotYRef = useRef(-0.04);
   const targetRotXRef = useRef(0.03);
   const autoSpinRef = useRef(autoSpin);
 
@@ -56,7 +56,7 @@ export function DeveloperAvatar3D({
 
   useEffect(() => {
     if (resetTrigger === 0) return;
-    targetRotYRef.current = -0.08;
+    targetRotYRef.current = -0.04;
     targetRotXRef.current = 0.03;
   }, [resetTrigger]);
 
@@ -233,14 +233,12 @@ export function DeveloperAvatar3D({
       }
     );
 
-    // Interactive 360° Drag & Gentle Hover Parallax
+    // Interactive 360° Drag (stays completely still unless user drags or enables Play)
     let isPointerDown = false;
     let prevX = 0;
     let prevY = 0;
     let currentRotY = targetRotYRef.current;
     let currentRotX = targetRotXRef.current;
-    let hoverOffsetX = 0;
-    let hoverOffsetY = 0;
 
     const domEl = renderer.domElement;
 
@@ -253,10 +251,6 @@ export function DeveloperAvatar3D({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      const rect = domEl.getBoundingClientRect();
-      hoverOffsetX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.16;
-      hoverOffsetY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.07;
-
       if (!isPointerDown) return;
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
@@ -278,16 +272,10 @@ export function DeveloperAvatar3D({
       }
     };
 
-    const onPointerLeave = () => {
-      hoverOffsetX = 0;
-      hoverOffsetY = 0;
-    };
-
     domEl.addEventListener("pointerdown", onPointerDown);
     domEl.addEventListener("pointermove", onPointerMove);
     domEl.addEventListener("pointerup", onPointerUp);
     domEl.addEventListener("pointercancel", onPointerUp);
-    domEl.addEventListener("pointerleave", onPointerLeave);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -302,30 +290,20 @@ export function DeveloperAvatar3D({
     });
     resizeObserver.observe(container);
 
-    const clock = new THREE.Clock();
     let frameId = 0;
 
     const animate = () => {
       frameId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
 
       if (!isPointerDown && autoSpinRef.current) {
         targetRotYRef.current += 0.0036;
       }
 
-      currentRotY +=
-        (targetRotYRef.current + hoverOffsetX - currentRotY) * 0.09;
-      currentRotX +=
-        (targetRotXRef.current + hoverOffsetY - currentRotX) * 0.09;
+      currentRotY += (targetRotYRef.current - currentRotY) * 0.12;
+      currentRotX += (targetRotXRef.current - currentRotX) * 0.12;
 
       turntable.rotation.y = currentRotY;
       turntable.rotation.x = currentRotX;
-
-      // Gentle buoyant floating motion matching the dynamic pose
-      const floatWave = Math.sin(t * 1.85);
-      modelWrapper.position.y = floatWave * 0.075;
-      modelWrapper.rotation.z = Math.sin(t * 1.2) * 0.018;
-      shadowPlane.scale.setScalar(1 - floatWave * 0.045);
 
       renderer.render(scene, camera);
     };
@@ -340,7 +318,6 @@ export function DeveloperAvatar3D({
       domEl.removeEventListener("pointermove", onPointerMove);
       domEl.removeEventListener("pointerup", onPointerUp);
       domEl.removeEventListener("pointercancel", onPointerUp);
-      domEl.removeEventListener("pointerleave", onPointerLeave);
 
       contactShadowTex.dispose();
       envTarget?.dispose();

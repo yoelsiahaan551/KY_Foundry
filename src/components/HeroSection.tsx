@@ -36,7 +36,7 @@ const STUDIO_METRICS = [
 export function HeroSection() {
   const [viewPreset, setViewPreset] = useState<AvatarViewPreset>("front");
   const [viewTrigger, setViewTrigger] = useState(0);
-  const [autoSpin, setAutoSpin] = useState(true);
+  const [autoSpin, setAutoSpin] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
 
   const consultWaUrl = buildWhatsAppUrl(
@@ -53,7 +53,7 @@ export function HeroSection() {
 
   const handleReset = () => {
     setViewPreset("front");
-    setAutoSpin(true);
+    setAutoSpin(false);
     setResetTrigger((n) => n + 1);
   };
 
