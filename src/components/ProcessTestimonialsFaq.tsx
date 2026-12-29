@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import {
   ChevronDown,
   HelpCircle,
@@ -12,7 +11,7 @@ import {
 import { FAQ_ITEMS, PROCESS_STEPS, TESTIMONIALS } from "@/data/services";
 import { siteConfig } from "@/config/site";
 import { buildWhatsAppUrl, formatGeneralConsultMessage } from "@/lib/whatsapp";
-import { WhatsAppIcon } from "@/components/icons/BrandMarks";
+import { WhatsAppIcon, YokaLoopLogo } from "@/components/icons/BrandMarks";
 
 export function ProcessTestimonialsFaq() {
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
@@ -171,15 +170,7 @@ export function ProcessTestimonialsFaq() {
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
           <div className="studio-card relative overflow-hidden rounded-[2rem] border-[#2d303a] p-8 text-center sm:p-12">
             <div className="relative flex flex-col items-center">
-              <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-2 border-[#E5A93C]/70 shadow-lg">
-                <Image
-                  src="/images/dev-avatar.jpg"
-                  alt="Developer YokaLoop"
-                  fill
-                  sizes="64px"
-                  className="object-cover object-top"
-                />
-              </div>
+              <YokaLoopLogo className="h-12 w-12" />
 
               <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#2c2e38] bg-[#1a1c22] px-3 py-1 font-mono text-xs text-[#E5A93C]">
                 LANGSUNG CHAT DEVELOPER • {siteConfig.whatsappDisplay}

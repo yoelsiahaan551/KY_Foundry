@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import {
   ArrowDown,
   ArrowRight,
@@ -79,17 +78,7 @@ export function HeroSection() {
 
       {/* Top Editorial Status Bar */}
       <div className="relative z-20 mx-auto flex w-full max-w-7xl flex-col items-center justify-center px-4 text-center sm:px-6 lg:px-8">
-        <div className="inline-flex items-center gap-2.5 rounded-full border border-[#282a32] bg-[#14151a]/90 py-1.5 pr-4 pl-1.5 backdrop-blur-md">
-          <div className="relative h-6 w-6 overflow-hidden rounded-full border border-[#3a3d48]">
-            <Image
-              src="/images/dev-avatar.jpg"
-              alt="Avatar Developer YokaLoop"
-              fill
-              sizes="24px"
-              className="object-cover object-top"
-              priority
-            />
-          </div>
+        <div className="inline-flex items-center gap-2.5 rounded-full border border-[#282a32] bg-[#14151a]/90 px-4 py-1.5 backdrop-blur-md">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#25D366] opacity-75" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-[#25D366]" />
