@@ -2,366 +2,332 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { Boxes, Code2, Move3d, RotateCcw } from "lucide-react";
+import { Move3d, Pause, Play, RotateCcw } from "lucide-react";
 
-type StageMode = "roblox" | "web";
+type ViewPreset = "front" | "back";
 
-function createFaceTexture(): THREE.CanvasTexture {
+/**
+ * Generates a curved, tapered 3D sculpted hair lock mesh along a CatmullRomCurve3.
+ * Produces smooth layered anime/K-pop middle-part Roblox UGC hair instead of blocky primitives.
+ */
+function createHairLockGeometry(
+  points: [number, number, number][],
+  baseWidth: number,
+  baseThickness: number,
+  tubularSegments = 16
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(
+    points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+  );
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+  const radialSegments = 6;
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    const center = curve.getPointAt(t);
+
+    // Taper smoothly: slight swell near root-mid, crisp feathered point at tip
+    const widthFactor =
+      t < 0.2
+        ? 0.68 + (t / 0.2) * 0.32
+        : Math.max(0.03, Math.pow(1 - (t - 0.2) / 0.8, 0.85));
+    const thickFactor =
+      t < 0.25
+        ? 0.7 + (t / 0.25) * 0.3
+        : Math.max(0.03, Math.pow(1 - (t - 0.25) / 0.75, 1.05));
+
+    const w = baseWidth * widthFactor;
+    const th = baseThickness * thickFactor;
+
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+
+    // Orient ribbon width horizontally-ish relative to radial direction from head center
+    const radialOut = new THREE.Vector3(center.x, 0, center.z);
+    if (radialOut.lengthSq() < 0.0001) radialOut.set(0, 0, 1);
+    radialOut.normalize();
+
+    const tangent = frames.tangents[i];
+    let side = new THREE.Vector3().crossVectors(tangent, radialOut);
+    if (side.lengthSq() < 0.0001) side = B.clone();
+    else side.normalize();
+    const out = new THREE.Vector3().crossVectors(side, tangent).normalize();
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const angle = (j / radialSegments) * Math.PI * 2;
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+
+      // Slightly arched crescent cross-section for natural layered hair volume
+      const vx = center.x + side.x * cosA * w + out.x * sinA * th;
+      const vy = center.y + side.y * cosA * w + out.y * sinA * th;
+      const vz = center.z + side.z * cosA * w + out.z * sinA * th;
+
+      positions.push(vx, vy, vz);
+      uvs.push(j / radialSegments, t);
+    }
+  }
+
+  const stride = radialSegments + 1;
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Crisp transparent face overlay texture matching the exact Roblox avatar expression:
+ * chill horizontal closed eyes + soft brows + playful tongue-out smile.
+ */
+function createFaceDecalTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 512, 512);
 
-  // Warm fair Roblox skin tone
-  ctx.fillStyle = "#ECD3BD";
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Subtle soft cheek blush
-  const leftBlush = ctx.createRadialGradient(168, 290, 6, 168, 290, 44);
-  leftBlush.addColorStop(0, "rgba(229, 145, 138, 0.24)");
-  leftBlush.addColorStop(1, "rgba(229, 145, 138, 0)");
-  ctx.fillStyle = leftBlush;
-  ctx.fillRect(110, 240, 120, 100);
-
-  const rightBlush = ctx.createRadialGradient(344, 290, 6, 344, 290, 44);
-  rightBlush.addColorStop(0, "rgba(229, 145, 138, 0.24)");
-  rightBlush.addColorStop(1, "rgba(229, 145, 138, 0)");
-  ctx.fillStyle = rightBlush;
-  ctx.fillRect(280, 240, 120, 100);
-
-  // Subtle eyebrows
-  ctx.strokeStyle = "#5A4F48";
-  ctx.lineWidth = 7;
+  // Subtle eyebrows peeking near upper glass rim
+  ctx.strokeStyle = "#3E342E";
+  ctx.lineWidth = 6;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(156, 200);
-  ctx.lineTo(206, 198);
-  ctx.moveTo(306, 198);
-  ctx.lineTo(356, 200);
+  ctx.moveTo(154, 186);
+  ctx.quadraticCurveTo(182, 178, 208, 184);
+  ctx.moveTo(304, 184);
+  ctx.quadraticCurveTo(330, 178, 358, 186);
   ctx.stroke();
 
-  // Closed chill horizontal eyes (-- --) like the avatar
-  ctx.fillStyle = "#18181B";
+  // Exact horizontal closed chill eyes (-- --)
+  ctx.fillStyle = "#121215";
   ctx.beginPath();
-  ctx.roundRect(148, 248, 66, 14, 7);
-  ctx.roundRect(298, 248, 66, 14, 7);
+  ctx.roundRect(142, 232, 74, 13, 6);
+  ctx.roundRect(296, 232, 74, 13, 6);
   ctx.fill();
 
-  // Cute playful smile + sticking-out pink tongue
-  ctx.strokeStyle = "#18181B";
-  ctx.lineWidth = 10;
+  // Playful open smile line
+  ctx.strokeStyle = "#141418";
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(226, 336);
-  ctx.quadraticCurveTo(256, 348, 286, 336);
+  ctx.moveTo(222, 324);
+  ctx.quadraticCurveTo(256, 330, 290, 324);
   ctx.stroke();
 
-  // Pink tongue shape
-  ctx.fillStyle = "#DF5F72";
-  ctx.strokeStyle = "#1A1A1D";
+  // Rosy pink sticking-out tongue
+  ctx.fillStyle = "#DC596C";
+  ctx.strokeStyle = "#141418";
   ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.moveTo(234, 340);
-  ctx.quadraticCurveTo(232, 394, 256, 396);
-  ctx.quadraticCurveTo(280, 394, 278, 340);
+  ctx.moveTo(232, 327);
+  ctx.quadraticCurveTo(230, 378, 256, 380);
+  ctx.quadraticCurveTo(282, 378, 280, 327);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Tongue center crease
-  ctx.strokeStyle = "#B64356";
-  ctx.lineWidth = 4;
+  // Subtle tongue highlight
+  ctx.fillStyle = "rgba(255, 195, 205, 0.35)";
   ctx.beginPath();
-  ctx.moveTo(256, 344);
-  ctx.lineTo(256, 372);
-  ctx.stroke();
+  ctx.ellipse(248, 352, 7, 13, -0.15, 0, Math.PI * 2);
+  ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
-function drawPlaidBase(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number
-) {
-  // Deep charcoal-espresso flannel base
-  ctx.fillStyle = "#262320";
-  ctx.fillRect(0, 0, w, h);
-
-  const cell = 64;
-  // Horizontal & vertical warm brown-gray bands
-  for (let i = 0; i < w; i += cell) {
-    ctx.fillStyle = "rgba(86, 77, 69, 0.55)";
-    ctx.fillRect(i, 0, 26, h);
-    ctx.fillStyle = "rgba(216, 210, 200, 0.24)";
-    ctx.fillRect(i + 28, 0, 12, h);
-    ctx.fillStyle = "rgba(235, 229, 218, 0.52)";
-    ctx.fillRect(i + 32, 0, 4, h);
-  }
-  for (let j = 0; j < h; j += cell) {
-    ctx.fillStyle = "rgba(86, 77, 69, 0.5)";
-    ctx.fillRect(0, j, w, 26);
-    ctx.fillStyle = "rgba(216, 210, 200, 0.24)";
-    ctx.fillRect(0, j + 28, w, 12);
-    ctx.fillStyle = "rgba(235, 229, 218, 0.48)";
-    ctx.fillRect(0, j + 32, w, 4);
-  }
-
-  // Subtle dark woven crosshatch lines for tactile flannel look
-  ctx.fillStyle = "rgba(15, 13, 12, 0.35)";
-  for (let i = 0; i < w; i += cell) {
-    ctx.fillRect(i + 48, 0, 14, h);
-  }
-  for (let j = 0; j < h; j += cell) {
-    ctx.fillRect(0, j + 48, w, 14);
-  }
-}
-
-function createPlaidTexture(): THREE.CanvasTexture {
+/**
+ * Hair strand gradient texture (darker warm roots near center part, soft silvery-ash highlights along shafts).
+ */
+function createHairStrandTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
-  drawPlaidBase(ctx, 512, 512);
-
-  // Subtle jacket cuff at bottom of sleeve
-  ctx.fillStyle = "rgba(0,0,0,0.28)";
-  ctx.fillRect(0, 456, 512, 56);
-  ctx.strokeStyle = "rgba(255,255,255,0.12)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(0, 458);
-  ctx.lineTo(512, 458);
-  ctx.stroke();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function createTorsoFrontTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
 
-  drawPlaidBase(ctx, 512, 512);
-
-  // Center warm cream turtleneck sweater opening
-  const sweaterX = 166;
-  const sweaterW = 180;
-  const grad = ctx.createLinearGradient(sweaterX, 0, sweaterX + sweaterW, 0);
-  grad.addColorStop(0, "#C7C0B5");
-  grad.addColorStop(0.18, "#E5E0D7");
-  grad.addColorStop(0.5, "#EFEBE3");
-  grad.addColorStop(0.82, "#E3DDD4");
-  grad.addColorStop(1, "#C2BBB0");
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, "#7D706B");
+  grad.addColorStop(0.18, "#B8ADA7");
+  grad.addColorStop(0.55, "#CFC5BF");
+  grad.addColorStop(0.85, "#BDB2AC");
+  grad.addColorStop(1.0, "#9E938D");
   ctx.fillStyle = grad;
-  ctx.fillRect(sweaterX, 0, sweaterW, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
-  // Subtle vertical knit rib lines on sweater
-  ctx.fillStyle = "rgba(110, 102, 92, 0.08)";
-  for (let x = sweaterX + 6; x < sweaterX + sweaterW; x += 10) {
-    ctx.fillRect(x, 0, 3, 512);
-  }
-
-  // Jacket inner edges casting slight shadow onto sweater
-  ctx.fillStyle = "rgba(15, 13, 12, 0.35)";
-  ctx.fillRect(sweaterX, 0, 10, 512);
-  ctx.fillRect(sweaterX + sweaterW - 10, 0, 10, 512);
-
-  // Jacket lapels / collar folds
-  ctx.fillStyle = "#2E2926";
-  ctx.strokeStyle = "rgba(220,215,205,0.22)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(166, 0);
-  ctx.lineTo(132, 86);
-  ctx.lineTo(166, 118);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(346, 0);
-  ctx.lineTo(380, 86);
-  ctx.lineTo(346, 118);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Left & Right chest flap pockets on flannel
-  const drawPocket = (x: number) => {
-    ctx.fillStyle = "rgba(20, 18, 16, 0.36)";
-    ctx.strokeStyle = "rgba(228, 222, 212, 0.28)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(x, 154, 92, 94, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Flap line
-    ctx.beginPath();
-    ctx.moveTo(x, 182);
-    ctx.lineTo(x + 46, 198);
-    ctx.lineTo(x + 92, 182);
-    ctx.stroke();
-
-    // Small dark button
-    ctx.fillStyle = "#141312";
-    ctx.beginPath();
-    ctx.arc(x + 46, 184, 5, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawPocket(42);
-  drawPocket(378);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function createDenimTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
-
-  // Washed dark charcoal denim
-  const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, "#1E2024");
-  grad.addColorStop(0.45, "#2C2E33");
-  grad.addColorStop(0.75, "#1A1C20");
-  grad.addColorStop(1, "#141518");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Subtle washed denim vertical grain
-  for (let i = 0; i < 420; i++) {
-    const x = (i * 37) % 512;
-    const y = (i * 73) % 512;
+  // Fine vertical hair fiber striations
+  for (let x = 0; x < 256; x += 4) {
     ctx.fillStyle =
-      i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.08)";
-    ctx.fillRect(x, y, 3, 28);
+      x % 8 === 0 ? "rgba(255, 252, 248, 0.14)" : "rgba(55, 45, 40, 0.1)";
+    ctx.fillRect(x, 0, 2, 256);
   }
-
-  // Waistband + white contrast pocket stitching
-  ctx.fillStyle = "#151619";
-  ctx.fillRect(0, 0, 512, 62);
-  ctx.strokeStyle = "rgba(225, 225, 230, 0.35)";
-  ctx.lineWidth = 4;
-  ctx.setLineDash([10, 8]);
-  ctx.beginPath();
-  ctx.moveTo(0, 56);
-  ctx.lineTo(512, 56);
-  ctx.stroke();
-
-  // Front denim pocket curve
-  ctx.beginPath();
-  ctx.moveTo(28, 62);
-  ctx.quadraticCurveTo(60, 175, 200, 190);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Metallic pocket rivet
-  ctx.fillStyle = "#B4B8C0";
-  ctx.beginPath();
-  ctx.arc(198, 184, 7, 0, Math.PI * 2);
-  ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
+/**
+ * Crisp white paisley bandana pattern matching the user's hip bandana.
+ */
 function createBandanaTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = "#ECEAE4";
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = "#ECEBE7";
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Classic black paisley-inspired geometric bandana dots & border
-  ctx.strokeStyle = "#18181B";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(14, 14, 228, 228);
+  // Outer intricate black paisley border frame
+  ctx.strokeStyle = "#1E1E22";
+  ctx.lineWidth = 8;
+  ctx.strokeRect(22, 22, 468, 468);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(36, 36, 440, 440);
 
-  ctx.fillStyle = "#18181B";
-  for (let y = 36; y <= 220; y += 36) {
-    for (let x = 36; x <= 220; x += 36) {
+  // Dotted border band
+  ctx.fillStyle = "#1E1E22";
+  for (let i = 48; i <= 464; i += 22) {
+    ctx.beginPath();
+    ctx.arc(i, 52, 4, 0, Math.PI * 2);
+    ctx.arc(i, 460, 4, 0, Math.PI * 2);
+    ctx.arc(52, i, 4, 0, Math.PI * 2);
+    ctx.arc(460, i, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Paisley teardrops & floral clusters inside
+  const drawPaisley = (cx: number, cy: number, scale: number, rot: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#222328";
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.bezierCurveTo(22, -16, 22, 18, 0, 26);
+    ctx.bezierCurveTo(-18, 18, -16, -6, 0, -26);
+    ctx.fill();
+
+    ctx.fillStyle = "#ECEBE7";
+    ctx.beginPath();
+    ctx.arc(2, 6, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#222328";
+    ctx.beginPath();
+    ctx.arc(2, 6, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  for (let y = 110; y <= 410; y += 75) {
+    for (let x = 110; x <= 410; x += 75) {
+      drawPaisley(x, y, 0.72, ((x + y) % 3) * 0.8);
+      ctx.fillStyle = "#222328";
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x + 14, y + 14, 2.5, 0, Math.PI * 2);
+      ctx.arc(x + 32, y + 28, 3, 0, Math.PI * 2);
+      ctx.arc(x - 24, y + 32, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
   }
+
+  // Subtle fabric fold shading
+  const shade = ctx.createLinearGradient(0, 0, 512, 0);
+  shade.addColorStop(0, "rgba(0,0,0,0.08)");
+  shade.addColorStop(0.35, "rgba(255,255,255,0.05)");
+  shade.addColorStop(0.65, "rgba(0,0,0,0.1)");
+  shade.addColorStop(1, "rgba(0,0,0,0.05)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 512, 512);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
-function createStudBaseplateTexture(): THREE.CanvasTexture {
+/**
+ * Soft circular ground contact shadow texture for realistic studio grounding.
+ */
+function createContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
-
-  ctx.fillStyle = "#1A1C21";
+  const grad = ctx.createRadialGradient(128, 128, 16, 128, 128, 120);
+  grad.addColorStop(0, "rgba(0, 0, 0, 0.62)");
+  grad.addColorStop(0.55, "rgba(0, 0, 0, 0.25)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Classic Roblox stud circles in matte charcoal
-  for (let y = 32; y < 256; y += 64) {
-    for (let x = 32; x < 256; x += 64) {
-      ctx.beginPath();
-      ctx.arc(x, y, 18, 0, Math.PI * 2);
-      ctx.fillStyle = "#22252C";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
-      ctx.stroke();
-    }
-  }
-
   const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(3, 3);
-  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
 export function DeveloperAvatar3D() {
   const mountRef = useRef<HTMLDivElement>(null);
-  const modeRef = useRef<StageMode>("roblox");
-  const resetTriggerRef = useRef(0);
+  const targetRotYRef = useRef(-0.18);
+  const targetRotXRef = useRef(0.05);
+  const autoSpinRef = useRef(true);
 
-  const [mode, setMode] = useState<StageMode>("roblox");
+  const [activeView, setActiveView] = useState<ViewPreset>("front");
+  const [autoSpin, setAutoSpin] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
 
-  useEffect(() => {
-    modeRef.current = mode;
-  }, [mode]);
+  const jumpToView = (view: ViewPreset) => {
+    setActiveView(view);
+    setAutoSpin(false);
+    autoSpinRef.current = false;
+    targetRotXRef.current = 0.05;
+    targetRotYRef.current = view === "front" ? -0.14 : Math.PI - 0.14;
+  };
+
+  const toggleAutoSpin = () => {
+    setAutoSpin((prev) => {
+      autoSpinRef.current = !prev;
+      return !prev;
+    });
+  };
+
+  const resetCamera = () => {
+    setActiveView("front");
+    setAutoSpin(true);
+    autoSpinRef.current = true;
+    targetRotYRef.current = -0.18;
+    targetRotXRef.current = 0.05;
+  };
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || 460;
-    const height = container.clientHeight || 460;
+    const width = container.clientWidth || 480;
+    const height = container.clientHeight || 440;
 
-    // Scene & Camera (framed so full head, torso, denim leg, Korblox spike & pedestal show cleanly)
+    // Scene & Camera — exact balanced studio portrait framing
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 100);
-    camera.position.set(0, 1.05, 10.3);
-    camera.lookAt(0, 0.2, 0);
+    const camera = new THREE.PerspectiveCamera(31, width / height, 0.1, 100);
+    camera.position.set(0, 0.35, 11.4);
+    camera.lookAt(0, -0.25, 0);
 
-    // Renderer
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
@@ -372,554 +338,623 @@ export function DeveloperAvatar3D() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // Studio 3-Point Architectural Lighting (No AI neon purple!)
-    const ambientLight = new THREE.AmbientLight(0xf2efe9, 0.85);
-    scene.add(ambientLight);
+    // Soft Studio Lighting (matches Roblox Avatar Editor neutral studio look)
+    const hemiLight = new THREE.HemisphereLight(0xf6f3ee, 0x262830, 1.05);
+    scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.85);
-    keyLight.position.set(4.5, 7.5, 5.5);
+    const keyLight = new THREE.DirectionalLight(0xfff8ee, 1.55);
+    keyLight.position.set(4, 7, 7);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 20;
-    keyLight.shadow.bias = -0.001;
+    keyLight.shadow.bias = -0.0008;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.72);
-    fillLight.position.set(-5, 3, 3.5);
+    const fillLight = new THREE.DirectionalLight(0xdbe2ec, 0.7);
+    fillLight.position.set(-6, 3, 4);
     scene.add(fillLight);
 
-    // Subtle warm sand/amber studio rim light from behind
-    const rimLight = new THREE.DirectionalLight(0xf0b84d, 1.1);
-    rimLight.position.set(-2.5, 4.5, -5.5);
-    scene.add(rimLight);
+    const backRimLight = new THREE.DirectionalLight(0xf3d49b, 0.78);
+    backRimLight.position.set(-2, 5, -7);
+    scene.add(backRimLight);
 
-    // Procedural Textures
-    const faceTex = createFaceTexture();
-    const plaidTex = createPlaidTexture();
-    const torsoFrontTex = createTorsoFrontTexture();
-    const denimTex = createDenimTexture();
+    // Load exact cropped photo textures from public/textures/avatar/
+    const loader = new THREE.TextureLoader();
+    const loadTex = (path: string) => {
+      const tex = loader.load(path);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    };
+
+    const torsoFrontTex = loadTex("/textures/avatar/torso-front.png");
+    const torsoBackTex = loadTex("/textures/avatar/torso-back.png");
+    const sleeveTex = loadTex("/textures/avatar/arm-sleeve.png");
+    const denimFrontTex = loadTex("/textures/avatar/denim-front.png");
+    const denimBackTex = loadTex("/textures/avatar/denim-back.png");
+
+    // Procedural detail textures
+    const faceDecalTex = createFaceDecalTexture();
+    const hairTex = createHairStrandTexture();
     const bandanaTex = createBandanaTexture();
-    const baseplateTex = createStudBaseplateTexture();
+    const contactShadowTex = createContactShadowTexture();
 
     // Shared Materials
     const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xecd3bd,
-      roughness: 0.65,
-      metalness: 0.02,
-    });
-    const faceMat = new THREE.MeshStandardMaterial({
-      map: faceTex,
+      color: 0xe6cfb6,
       roughness: 0.62,
       metalness: 0.02,
     });
-    const plaidMat = new THREE.MeshStandardMaterial({
-      map: plaidTex,
+    const torsoFrontMat = new THREE.MeshStandardMaterial({
+      map: torsoFrontTex,
       roughness: 0.85,
       metalness: 0.04,
     });
-    const torsoFrontMat = new THREE.MeshStandardMaterial({
-      map: torsoFrontTex,
-      roughness: 0.82,
+    const torsoBackMat = new THREE.MeshStandardMaterial({
+      map: torsoBackTex,
+      roughness: 0.85,
       metalness: 0.04,
     });
-    const denimMat = new THREE.MeshStandardMaterial({
-      map: denimTex,
+    const sleeveMat = new THREE.MeshStandardMaterial({
+      map: sleeveTex,
+      roughness: 0.85,
+      metalness: 0.04,
+    });
+    const denimFrontMat = new THREE.MeshStandardMaterial({
+      map: denimFrontTex,
       roughness: 0.88,
       metalness: 0.05,
     });
-    const korbloxMat = new THREE.MeshStandardMaterial({
-      color: 0x525c6b,
-      roughness: 0.36,
-      metalness: 0.52,
-    });
-    const korbloxDarkMat = new THREE.MeshStandardMaterial({
-      color: 0x353c47,
-      roughness: 0.42,
-      metalness: 0.45,
-    });
-    const hairMainMat = new THREE.MeshStandardMaterial({
-      color: 0xc2b8b0,
-      roughness: 0.72,
+    const denimBackMat = new THREE.MeshStandardMaterial({
+      map: denimBackTex,
+      roughness: 0.88,
       metalness: 0.05,
     });
-    const hairShadeMat = new THREE.MeshStandardMaterial({
-      color: 0xa59b93,
-      roughness: 0.78,
+    const denimSideMat = new THREE.MeshStandardMaterial({
+      color: 0x16171b,
+      roughness: 0.9,
+      metalness: 0.05,
+    });
+    const korbloxMat = new THREE.MeshStandardMaterial({
+      color: 0x56606e,
+      roughness: 0.42,
+      metalness: 0.32,
+      flatShading: true,
+    });
+    const hairMainMat = new THREE.MeshStandardMaterial({
+      map: hairTex,
+      color: 0xffffff,
+      roughness: 0.68,
       metalness: 0.04,
     });
+    const hairInnerMat = new THREE.MeshStandardMaterial({
+      map: hairTex,
+      color: 0xf4efec,
+      roughness: 0.72,
+      metalness: 0.03,
+    });
     const glassesFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x111114,
-      roughness: 0.22,
-      metalness: 0.35,
+      color: 0x101013,
+      roughness: 0.2,
+      metalness: 0.28,
     });
     const glassesLensMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.16,
-      roughness: 0.05,
+      opacity: 0.12,
+      roughness: 0.04,
       metalness: 0.1,
     });
     const bandanaMat = new THREE.MeshStandardMaterial({
       map: bandanaTex,
-      roughness: 0.85,
+      roughness: 0.84,
+      metalness: 0.02,
       side: THREE.DoubleSide,
     });
     const silverMat = new THREE.MeshStandardMaterial({
-      color: 0xd4d8e0,
+      color: 0xd8dce4,
       roughness: 0.22,
-      metalness: 0.9,
+      metalness: 0.88,
     });
 
-    // Root turntable group
+    // Subtle matte architectural studio blocks in background (not rotating with character)
+    const bgBlocksGroup = new THREE.Group();
+    scene.add(bgBlocksGroup);
+    const bgBlockMat = new THREE.MeshStandardMaterial({
+      color: 0x1d2027,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    [
+      { pos: [-4.4, -1.3, -4.6], size: [1.8, 3.8, 1.8] },
+      { pos: [-2.6, -1.8, -5.4], size: [2.2, 2.8, 1.8] },
+      { pos: [2.4, -1.1, -5.2], size: [2.2, 4.4, 2.0] },
+      { pos: [4.5, -1.7, -4.4], size: [1.8, 3.0, 1.8] },
+    ].forEach((b) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0], b.size[1], b.size[2]),
+        bgBlockMat
+      );
+      m.position.set(b.pos[0], b.pos[1], b.pos[2]);
+      bgBlocksGroup.add(m);
+    });
+
+    // Root turntable holding avatar + subtle grounded studio shadow
     const turntable = new THREE.Group();
     scene.add(turntable);
 
-    // ================= ARCHITECTURAL PEDESTAL =================
-    const pedestalGroup = new THREE.Group();
-    pedestalGroup.position.y = -2.14;
-    turntable.add(pedestalGroup);
-
-    const basePlate = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.3, 2.48, 0.26, 6),
-      new THREE.MeshStandardMaterial({
-        map: baseplateTex,
-        roughness: 0.78,
-        metalness: 0.12,
+    // Clean grounded contact shadow disc right under feet (y = -3.02)
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 4.2),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
       })
     );
-    basePlate.receiveShadow = true;
-    pedestalGroup.add(basePlate);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = -3.01;
+    turntable.add(shadowPlane);
 
-    // Sleek thin amber metallic accent rim wrapping the bottom edge (top stays dark Roblox studs)
-    const baseRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.34, 2.52, 0.05, 6),
-      new THREE.MeshStandardMaterial({
+    // Subtle studio floor ring (thin matte charcoal disc with hairline rim)
+    const floorRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.95, 2.02, 48),
+      new THREE.MeshBasicMaterial({
         color: 0xe5a93c,
-        roughness: 0.35,
-        metalness: 0.65,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
       })
     );
-    baseRim.position.y = -0.11;
-    pedestalGroup.add(baseRim);
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = -3.0;
+    turntable.add(floorRing);
 
-    // Matte slate architectural background blocks (homage to user's screenshot)
-    const archBlockMat = new THREE.MeshStandardMaterial({
-      color: 0x22252c,
-      roughness: 0.85,
-      metalness: 0.1,
-    });
-    const archSpecs = [
-      { pos: [-1.85, 0.55, -1.25], size: [0.65, 1.15, 0.65] },
-      { pos: [1.85, 0.68, -1.25], size: [0.7, 1.4, 0.6] },
-      { pos: [-1.2, 0.35, -1.65], size: [0.5, 0.75, 0.5] },
-      { pos: [1.2, 0.32, -1.65], size: [0.55, 0.7, 0.55] },
-    ];
-    archSpecs.forEach((spec) => {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.size[0], spec.size[1], spec.size[2]),
-        archBlockMat
-      );
-      mesh.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      pedestalGroup.add(mesh);
-    });
-
-    // ================= 3D ROBLOX DEVELOPER AVATAR =================
+    // ================= PRECISION ROBLOX R6 AVATAR =================
     const avatar = new THREE.Group();
-    avatar.position.y = 0.05;
     turntable.add(avatar);
 
-    // --- TORSO ---
-    const torsoMats = [
-      plaidMat, // right
-      plaidMat, // left
-      plaidMat, // top
-      plaidMat, // bottom
-      torsoFrontMat, // front (flannel + cream turtleneck)
-      plaidMat, // back
-    ];
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.76, 0.9), torsoMats);
-    torso.position.y = 0.55;
+    // 1. TORSO (exact 2.0 × 2.0 × 1.0 Roblox R6 proportions)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.0, 1.0), [
+      sleeveMat, // +x (left side)
+      sleeveMat, // -x (right side)
+      torsoBackMat, // +y (top shoulders)
+      denimSideMat, // -y (bottom)
+      torsoFrontMat, // +z (front flannel + cream turtleneck)
+      torsoBackMat, // -z (back flannel)
+    ]);
+    torso.position.set(0, 0, 0);
     torso.castShadow = true;
     torso.receiveShadow = true;
     avatar.add(torso);
 
-    // Cream turtleneck collar around neck
-    const collar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.46, 0.22, 16),
-      new THREE.MeshStandardMaterial({ color: 0xe6e1d7, roughness: 0.85 })
-    );
-    collar.position.y = 1.48;
-    avatar.add(collar);
-
-    // --- HEAD GROUP ---
-    const headGroup = new THREE.Group();
-    headGroup.position.y = 2.02;
-    avatar.add(headGroup);
-
-    // Classic slightly rounded Roblox head block
-    const headMaterials = [
-      skinMat,
-      skinMat,
-      skinMat,
-      skinMat,
-      faceMat, // front face
-      skinMat,
+    // 2. ARMS (exact 1.0 × 2.0 × 1.0 snugly flush against torso sides!)
+    const armMaterials = [
+      sleeveMat,
+      sleeveMat,
+      sleeveMat,
+      skinMat, // subtle skin hand/wrist underside just like real avatar
+      sleeveMat,
+      sleeveMat,
     ];
-    const headMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.06, 1.04, 1.02),
-      headMaterials
-    );
-    headMesh.castShadow = true;
-    headGroup.add(headMesh);
 
-    // --- 3D BLACK RECTANGULAR GLASSES ---
-    const glassesGroup = new THREE.Group();
-    glassesGroup.position.set(0, 0.03, 0.53);
-    headGroup.add(glassesGroup);
-
-    const makeLensFrame = (xOffset: number) => {
-      const frame = new THREE.Group();
-      frame.position.x = xOffset;
-
-      const topBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.05, 0.06),
-        glassesFrameMat
-      );
-      topBar.position.y = 0.14;
-      const botBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.05, 0.06),
-        glassesFrameMat
-      );
-      botBar.position.y = -0.14;
-      const leftBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.05, 0.32, 0.06),
-        glassesFrameMat
-      );
-      leftBar.position.x = -0.19;
-      const rightBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.05, 0.32, 0.06),
-        glassesFrameMat
-      );
-      rightBar.position.x = 0.19;
-      const lens = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.34, 0.24),
-        glassesLensMat
-      );
-
-      frame.add(topBar, botBar, leftBar, rightBar, lens);
-      return frame;
-    };
-
-    glassesGroup.add(makeLensFrame(-0.24));
-    glassesGroup.add(makeLensFrame(0.24));
-
-    const noseBridge = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.045, 0.06),
-      glassesFrameMat
-    );
-    noseBridge.position.y = 0.06;
-    glassesGroup.add(noseBridge);
-
-    // Glasses temple arms going back to sides of head
-    const leftTemple = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.045, 0.62),
-      glassesFrameMat
-    );
-    leftTemple.position.set(-0.52, 0.08, -0.28);
-    const rightTemple = leftTemple.clone();
-    rightTemple.position.x = 0.52;
-    glassesGroup.add(leftTemple, rightTemple);
-
-    // --- 3D FLUFFY ASH-SILVER MIDDLE-PART HAIR ---
-    const hairGroup = new THREE.Group();
-    headGroup.add(hairGroup);
-
-    // Main voluminous crown left & right halves (creating clean middle part)
-    const leftCrown = new THREE.Mesh(
-      new THREE.SphereGeometry(0.56, 16, 14),
-      hairMainMat
-    );
-    leftCrown.scale.set(0.95, 0.72, 1.05);
-    leftCrown.position.set(-0.24, 0.44, -0.02);
-    leftCrown.castShadow = true;
-    hairGroup.add(leftCrown);
-
-    const rightCrown = leftCrown.clone();
-    rightCrown.position.x = 0.24;
-    hairGroup.add(rightCrown);
-
-    // Back hair volume
-    const backHair = new THREE.Mesh(
-      new THREE.BoxGeometry(1.22, 0.96, 0.42),
-      hairShadeMat
-    );
-    backHair.position.set(0, 0.08, -0.44);
-    backHair.castShadow = true;
-    hairGroup.add(backHair);
-
-    // Side fluffy hair locks framing face
-    const sideTuftGeo = new THREE.BoxGeometry(0.24, 0.72, 0.64);
-    const leftSideHair = new THREE.Mesh(sideTuftGeo, hairMainMat);
-    leftSideHair.position.set(-0.56, 0.14, -0.08);
-    leftSideHair.rotation.z = 0.12;
-    hairGroup.add(leftSideHair);
-
-    const rightSideHair = new THREE.Mesh(sideTuftGeo, hairMainMat);
-    rightSideHair.position.set(0.56, 0.14, -0.08);
-    rightSideHair.rotation.z = -0.12;
-    hairGroup.add(rightSideHair);
-
-    // Sculpted fluffy curved front middle-part bangs (rounded soft strands)
-    const bangSpecs = [
-      { pos: [-0.42, 0.34, 0.44], rot: [0.14, 0.2, 0.32], scale: [0.22, 0.34, 0.16] },
-      { pos: [-0.22, 0.42, 0.49], rot: [0.2, 0.08, 0.16], scale: [0.2, 0.28, 0.15] },
-      { pos: [0.22, 0.42, 0.49], rot: [0.2, -0.08, -0.16], scale: [0.2, 0.28, 0.15] },
-      { pos: [0.42, 0.34, 0.44], rot: [0.14, -0.2, -0.32], scale: [0.22, 0.34, 0.16] },
-    ];
-    bangSpecs.forEach((b, i) => {
-      const bang = new THREE.Mesh(
-        new THREE.SphereGeometry(1, 12, 10),
-        i % 2 === 0 ? hairMainMat : hairShadeMat
-      );
-      bang.scale.set(b.scale[0], b.scale[1], b.scale[2]);
-      bang.position.set(b.pos[0], b.pos[1], b.pos[2]);
-      bang.rotation.set(b.rot[0], b.rot[1], b.rot[2]);
-      hairGroup.add(bang);
-    });
-
-    // --- LEFT & RIGHT ARMS (Blocky Flannel Sleeves) ---
+    // Character's Left Arm (viewer's right)
     const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-1.32, 1.38, 0);
+    leftArmPivot.position.set(1.505, 0.92, 0);
     avatar.add(leftArmPivot);
-
     const leftArm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.84, 1.72, 0.86),
-      plaidMat
+      new THREE.BoxGeometry(0.99, 2.0, 0.99),
+      armMaterials
     );
-    leftArm.position.y = -0.82;
+    leftArm.position.y = -0.92;
     leftArm.castShadow = true;
+    leftArm.receiveShadow = true;
     leftArmPivot.add(leftArm);
-    leftArmPivot.rotation.z = 0.06;
 
+    // Character's Right Arm (viewer's left)
     const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(1.32, 1.38, 0);
+    rightArmPivot.position.set(-1.505, 0.92, 0);
     avatar.add(rightArmPivot);
-
     const rightArm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.84, 1.72, 0.86),
-      plaidMat
+      new THREE.BoxGeometry(0.99, 2.0, 0.99),
+      armMaterials
     );
-    rightArm.position.y = -0.82;
+    rightArm.position.y = -0.92;
     rightArm.castShadow = true;
+    rightArm.receiveShadow = true;
     rightArmPivot.add(rightArm);
-    rightArmPivot.rotation.z = -0.06;
 
-    // --- LEFT LEG (Washed Black Denim — Viewer's Right, Character's Left) ---
-    const denimLeg = new THREE.Mesh(
-      new THREE.BoxGeometry(0.86, 1.66, 0.88),
-      denimMat
-    );
-    denimLeg.position.set(0.45, -1.16, 0);
+    // 3. LEFT LEG — Distressed Black Denim with Studded Belt & Gothic Heart Back Pocket
+    const denimLeg = new THREE.Mesh(new THREE.BoxGeometry(0.99, 2.0, 0.99), [
+      denimSideMat,
+      denimSideMat,
+      denimSideMat,
+      denimSideMat,
+      denimFrontMat, // front distressed jeans + studded belt
+      denimBackMat, // back embroidered heart-wing pocket!
+    ]);
+    denimLeg.position.set(0.505, -2.0, 0);
     denimLeg.castShadow = true;
     denimLeg.receiveShadow = true;
     avatar.add(denimLeg);
 
-    // --- RIGHT LEG (Korblox Deathspeaker Spiky Leg — Viewer's Left, Character's Right) ---
-    const korbloxGroup = new THREE.Group();
-    korbloxGroup.position.set(-0.46, -0.35, 0);
-    avatar.add(korbloxGroup);
+    // 4. RIGHT LEG — Authentic Low-Poly Faceted Korblox Deathspeaker Leg
+    const korbloxProfile: THREE.Vector2[] = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.41, 0.0),
+      new THREE.Vector2(0.42, -0.14),
+      new THREE.Vector2(0.32, -0.34),
+      new THREE.Vector2(0.18, -0.78),
+      new THREE.Vector2(0.11, -0.96),
+      new THREE.Vector2(0.19, -1.07),
+      new THREE.Vector2(0.11, -1.19),
+      new THREE.Vector2(0.28, -1.46),
+      new THREE.Vector2(0.18, -1.72),
+      new THREE.Vector2(0.04, -1.97),
+      new THREE.Vector2(0.0, -2.0),
+    ];
+    const korbloxGeo = new THREE.LatheGeometry(korbloxProfile, 6);
+    const korbloxLeg = new THREE.Mesh(korbloxGeo, korbloxMat);
+    korbloxLeg.position.set(-0.5, -1.0, 0);
+    korbloxLeg.rotation.y = Math.PI / 6;
+    korbloxLeg.castShadow = true;
+    korbloxLeg.receiveShadow = true;
+    avatar.add(korbloxLeg);
 
-    const korbloxThigh = new THREE.Mesh(
-      new THREE.ConeGeometry(0.32, 0.85, 5),
-      korbloxMat
+    // 5. DRAPED WHITE PAISLEY BANDANA & CURVED SILVER WAIST CHAIN (Right Hip)
+    const bandanaGeo = new THREE.PlaneGeometry(0.62, 1.06, 12, 16);
+    const bPos = bandanaGeo.attributes.position;
+    for (let i = 0; i < bPos.count; i++) {
+      const bx = bPos.getX(i); // -0.31..0.31
+      const by = bPos.getY(i); // -0.53..0.53
+      const normY = (0.53 - by) / 1.06; // 0 at top hip clip -> 1 at hanging tip
+      // Pinch top tightly into belt clip, flare slightly mid, taper diagonally to sharp tip at bottom
+      const widthScale =
+        normY < 0.15
+          ? 0.45 + (normY / 0.15) * 0.55
+          : normY > 0.68
+            ? Math.max(0.05, 1 - (normY - 0.68) / 0.34)
+            : 1.0;
+      const foldedX = bx * widthScale;
+      const pleatZ =
+        Math.sin(bx * 18) * 0.045 * (0.3 + normY * 0.7) +
+        Math.sin(normY * Math.PI) * 0.05;
+      bPos.setXYZ(i, foldedX, by, pleatZ);
+    }
+    bandanaGeo.computeVertexNormals();
+
+    const bandanaMesh = new THREE.Mesh(bandanaGeo, bandanaMat);
+    bandanaMesh.position.set(-0.78, -1.5, 0.47);
+    bandanaMesh.rotation.y = -0.28;
+    bandanaMesh.rotation.z = -0.08;
+    bandanaMesh.castShadow = true;
+    avatar.add(bandanaMesh);
+
+    // Second slight under-fold layer for authentic layered bandana silhouette
+    const bandanaBackLayer = new THREE.Mesh(bandanaGeo, bandanaMat);
+    bandanaBackLayer.scale.set(0.82, 0.88, 1);
+    bandanaBackLayer.position.set(-0.88, -1.44, 0.36);
+    bandanaBackLayer.rotation.y = -0.82;
+    bandanaBackLayer.rotation.z = -0.14;
+    avatar.add(bandanaBackLayer);
+
+    // Metallic silver waist clasp ring + hanging catenary hip chain (visible front & back!)
+    const claspRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.075, 0.018, 10, 18),
+      silverMat
     );
-    korbloxThigh.rotation.x = Math.PI;
-    korbloxThigh.position.y = -0.35;
-    korbloxThigh.castShadow = true;
-    korbloxGroup.add(korbloxThigh);
+    claspRing.position.set(-0.96, -0.99, 0.48);
+    avatar.add(claspRing);
 
-    const korbloxKnee = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.24, 0),
-      korbloxDarkMat
-    );
-    korbloxKnee.position.set(0.02, -0.68, 0.08);
-    korbloxGroup.add(korbloxKnee);
-
-    const korbloxSpike = new THREE.Mesh(
-      new THREE.ConeGeometry(0.22, 1.15, 5),
-      korbloxMat
-    );
-    korbloxSpike.rotation.x = Math.PI;
-    korbloxSpike.rotation.z = -0.08;
-    korbloxSpike.position.set(-0.04, -1.12, 0);
-    korbloxSpike.castShadow = true;
-    korbloxGroup.add(korbloxSpike);
-
-    // --- WHITE PAISLEY BANDANA & SILVER HIP CHAIN (Hanging on Korblox hip) ---
-    const bandana = new THREE.Mesh(
-      new THREE.ConeGeometry(0.34, 0.82, 4),
-      bandanaMat
-    );
-    bandana.rotation.x = Math.PI;
-    bandana.rotation.y = Math.PI / 4;
-    bandana.rotation.z = 0.22;
-    bandana.scale.set(0.85, 1, 0.42);
-    bandana.position.set(-0.82, -0.65, 0.24);
-    bandana.castShadow = true;
-    avatar.add(bandana);
-
-    // Metallic silver waist chain links
-    const chainGroup = new THREE.Group();
-    chainGroup.position.set(-0.86, -0.34, 0.32);
-    avatar.add(chainGroup);
-    for (let i = 0; i < 6; i++) {
-      const link = new THREE.Mesh(
-        new THREE.TorusGeometry(0.055, 0.016, 8, 12),
-        silverMat
-      );
-      link.position.set(-i * 0.02, -i * 0.075, 0.04);
-      link.rotation.y = i % 2 === 0 ? 0.3 : 1.3;
-      chainGroup.add(link);
+    const chainCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.96, -1.0, 0.48),
+      new THREE.Vector3(-1.08, -1.48, 0.32),
+      new THREE.Vector3(-1.12, -1.78, 0.02),
+      new THREE.Vector3(-1.08, -1.56, -0.28),
+      new THREE.Vector3(-0.96, -1.02, -0.48),
+    ]);
+    const chainLinks = 20;
+    const linkGeo = new THREE.TorusGeometry(0.055, 0.016, 8, 14);
+    for (let i = 0; i <= chainLinks; i++) {
+      const t = i / chainLinks;
+      const pt = chainCurve.getPointAt(t);
+      const tan = chainCurve.getTangentAt(t);
+      const link = new THREE.Mesh(linkGeo, silverMat);
+      link.position.copy(pt);
+      link.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      if (i % 2 === 0) link.rotateY(Math.PI / 2);
+      avatar.add(link);
     }
 
-    // ================= FLOATING 3D STUDIO PROPS (MODE SWITCHABLE) =================
-    const robloxPropsGroup = new THREE.Group();
-    turntable.add(robloxPropsGroup);
+    // 6. CLASSIC ROBLOX BEVELED CYLINDER HEAD (snug on neck, zero gap!)
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.56, 0);
+    avatar.add(headGroup);
 
-    const voxelAmber = new THREE.MeshStandardMaterial({
-      color: 0xe5a93c,
-      roughness: 0.35,
-      metalness: 0.2,
-    });
-    const voxelBone = new THREE.MeshStandardMaterial({
-      color: 0xe8e4dc,
-      roughness: 0.45,
-      metalness: 0.1,
-    });
-    const voxelSlate = new THREE.MeshStandardMaterial({
-      color: 0x3b4252,
-      roughness: 0.5,
-      metalness: 0.25,
-    });
+    const headProfile: THREE.Vector2[] = [
+      new THREE.Vector2(0.0, -0.58),
+      new THREE.Vector2(0.38, -0.58),
+      new THREE.Vector2(0.54, -0.52),
+      new THREE.Vector2(0.59, -0.38),
+      new THREE.Vector2(0.59, 0.38),
+      new THREE.Vector2(0.54, 0.52),
+      new THREE.Vector2(0.38, 0.58),
+      new THREE.Vector2(0.0, 0.58),
+    ];
+    const headMesh = new THREE.Mesh(
+      new THREE.LatheGeometry(headProfile, 32),
+      skinMat
+    );
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    headGroup.add(headMesh);
 
-    const createMiniRobloxBlock = (
-      mat: THREE.Material,
-      scale: number,
-      x: number,
-      y: number,
-      z: number
-    ) => {
+    // Curved front face decal hugging the Roblox cylinder surface cleanly
+    const faceArcGeo = new THREE.CylinderGeometry(
+      0.598,
+      0.598,
+      0.96,
+      32,
+      1,
+      true,
+      -0.78,
+      1.56
+    );
+    const faceDecalMesh = new THREE.Mesh(
+      faceArcGeo,
+      new THREE.MeshBasicMaterial({
+        map: faceDecalTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    faceDecalMesh.position.y = -0.02;
+    headGroup.add(faceDecalMesh);
+
+    // 7. SLEEK CURVED 3D BLACK WAYFARER GLASSES (hugging the curved face cleanly)
+    const glassesGroup = new THREE.Group();
+    glassesGroup.position.set(0, -0.02, 0.595);
+    headGroup.add(glassesGroup);
+
+    const createRoundedLensRim = (side: -1 | 1) => {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(scale, scale * 0.72, scale),
-        mat
-      );
-      body.castShadow = true;
-      g.add(body);
-      const studGeo = new THREE.CylinderGeometry(
-        scale * 0.16,
-        scale * 0.16,
-        scale * 0.14,
-        12
-      );
-      [
-        [-scale * 0.24, -scale * 0.24],
-        [scale * 0.24, -scale * 0.24],
-        [-scale * 0.24, scale * 0.24],
-        [scale * 0.24, scale * 0.24],
-      ].forEach(([sx, sz]) => {
-        const stud = new THREE.Mesh(studGeo, mat);
-        stud.position.set(sx, scale * 0.42, sz);
-        g.add(stud);
+      const shape = new THREE.Shape();
+      const rw = 0.22;
+      const rh = 0.155;
+      const r = 0.055;
+      shape.moveTo(-rw + r, -rh);
+      shape.lineTo(rw - r, -rh);
+      shape.quadraticCurveTo(rw, -rh, rw, -rh + r);
+      shape.lineTo(rw, rh - r * 0.6);
+      shape.quadraticCurveTo(rw, rh, rw - r * 0.6, rh);
+      shape.lineTo(-rw + r * 0.6, rh);
+      shape.quadraticCurveTo(-rw, rh, -rw, rh - r * 0.6);
+      shape.lineTo(-rw, -rh + r);
+      shape.quadraticCurveTo(-rw, -rh, -rw + r, -rh);
+
+      // Inner lens cutout hole
+      const hole = new THREE.Path();
+      const iw = rw - 0.036;
+      const ih = rh - 0.036;
+      const ir = 0.038;
+      hole.moveTo(-iw + ir, -ih);
+      hole.lineTo(iw - ir, -ih);
+      hole.quadraticCurveTo(iw, -ih, iw, -ih + ir);
+      hole.lineTo(iw, ih - ir * 0.6);
+      hole.quadraticCurveTo(iw, ih, iw - ir * 0.6, ih);
+      hole.lineTo(-iw + ir * 0.6, ih);
+      hole.quadraticCurveTo(-iw, ih, -iw, ih - ir * 0.6);
+      hole.lineTo(-iw, -ih + ir);
+      hole.quadraticCurveTo(-iw, -ih, -iw + ir, -ih);
+      shape.holes.push(hole);
+
+      const frameGeo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.035,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.006,
+        bevelSegments: 2,
       });
-      g.position.set(x, y, z);
+      frameGeo.center();
+
+      const frameMesh = new THREE.Mesh(frameGeo, glassesFrameMat);
+      const lensMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(iw * 2, ih * 2),
+        glassesLensMat
+      );
+      g.add(frameMesh, lensMesh);
+      g.position.set(side * 0.25, 0, -0.02);
+      g.rotation.y = side * 0.24; // hugs cylinder curve!
       return g;
     };
 
-    const block1 = createMiniRobloxBlock(voxelAmber, 0.46, 2.05, 1.55, 0.55);
-    const block2 = createMiniRobloxBlock(voxelBone, 0.38, -2.15, 1.85, 0.35);
-    const block3 = createMiniRobloxBlock(voxelSlate, 0.42, 1.85, -0.35, 1.15);
-    robloxPropsGroup.add(block1, block2, block3);
+    glassesGroup.add(createRoundedLensRim(-1));
+    glassesGroup.add(createRoundedLensRim(1));
 
-    // Web Dev 3D floating glass UI panels + wireframe cube
-    const webPropsGroup = new THREE.Group();
-    webPropsGroup.visible = false;
-    turntable.add(webPropsGroup);
+    // Sleek bridge & slender temples wrapping back to ears
+    const bridge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.038, 0.038),
+      glassesFrameMat
+    );
+    bridge.position.set(0, 0.075, 0.022);
+    glassesGroup.add(bridge);
 
-    const cardFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x1b1f27,
-      roughness: 0.3,
-      metalness: 0.4,
-    });
-    const codeBarMat = new THREE.MeshStandardMaterial({
-      color: 0xe5a93c,
-      roughness: 0.3,
-      metalness: 0.2,
-    });
-    const codeWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf4f2ee,
-      roughness: 0.4,
-    });
+    const templeGeo = new THREE.BoxGeometry(0.03, 0.038, 0.56);
+    const leftTemple = new THREE.Mesh(templeGeo, glassesFrameMat);
+    leftTemple.position.set(-0.52, 0.07, -0.34);
+    leftTemple.rotation.y = -0.12;
+    const rightTemple = new THREE.Mesh(templeGeo, glassesFrameMat);
+    rightTemple.position.set(0.52, 0.07, -0.34);
+    rightTemple.rotation.y = 0.12;
+    glassesGroup.add(leftTemple, rightTemple);
 
-    const createFloatingCodeCard = (x: number, y: number, z: number, ry: number) => {
-      const card = new THREE.Group();
-      const plate = new THREE.Mesh(
-        new THREE.BoxGeometry(1.05, 0.68, 0.06),
-        cardFrameMat
-      );
-      card.add(plate);
-      const bar1 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.06, 0.07),
-        codeBarMat
-      );
-      bar1.position.set(-0.22, 0.16, 0.02);
-      const bar2 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.76, 0.05, 0.07),
-        codeWhiteMat
-      );
-      bar2.position.set(-0.05, 0.02, 0.02);
-      const bar3 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.05, 0.07),
-        codeWhiteMat
-      );
-      bar3.position.set(-0.14, -0.12, 0.02);
-      card.add(bar1, bar2, bar3);
-      card.position.set(x, y, z);
-      card.rotation.y = ry;
-      return card;
+    // 8. SCULPTED FLUFFY MIDDLE-PART HAIR (Front Curtain Bangs + Crown + Feathered Back!)
+    const hairGroup = new THREE.Group();
+    headGroup.add(hairGroup);
+
+    // Inner base hair dome so there are zero bald gaps between sculpted strands
+    const scalpCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.64, 24, 20, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      hairInnerMat
+    );
+    scalpCap.scale.set(1.06, 0.94, 1.05);
+    scalpCap.position.set(0, 0.12, -0.03);
+    hairGroup.add(scalpCap);
+
+    // Subtle dark center-part seam line at top crown
+    const partSeam = new THREE.Mesh(
+      new THREE.BoxGeometry(0.035, 0.14, 0.52),
+      new THREE.MeshStandardMaterial({ color: 0x5c4f49, roughness: 0.9 })
+    );
+    partSeam.position.set(0, 0.67, 0.08);
+    hairGroup.add(partSeam);
+
+    const addHairLock = (
+      pts: [number, number, number][],
+      w: number,
+      th: number,
+      useInner = false
+    ) => {
+      const geo = createHairLockGeometry(pts, w, th, 14);
+      const mesh = new THREE.Mesh(geo, useInner ? hairInnerMat : hairMainMat);
+      mesh.castShadow = true;
+      hairGroup.add(mesh);
     };
 
-    const webCard1 = createFloatingCodeCard(2.15, 1.5, 0.55, -0.45);
-    const webCard2 = createFloatingCodeCard(-2.15, 1.65, 0.4, 0.45);
-    const wireCube = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.32, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xf0b84d,
-        wireframe: true,
-      })
-    );
-    wireCube.position.set(1.8, -0.2, 1.1);
-    webPropsGroup.add(webCard1, webCard2, wireCube);
+    // Symmetrical Fluffy Crown & Curtain Bangs (Left & Right halves from middle part)
+    ([-1, 1] as const).forEach((s) => {
+      // Main fluffy upper middle-part curtain arch
+      addHairLock(
+        [
+          [s * 0.04, 0.7, 0.16],
+          [s * 0.34, 0.72, 0.38],
+          [s * 0.62, 0.46, 0.48],
+          [s * 0.68, 0.14, 0.44],
+        ],
+        0.24,
+        0.14
+      );
+      // Secondary softer front sweeping curtain lock
+      addHairLock(
+        [
+          [s * 0.05, 0.66, 0.24],
+          [s * 0.24, 0.58, 0.54],
+          [s * 0.46, 0.32, 0.62],
+          [s * 0.52, 0.1, 0.58],
+        ],
+        0.18,
+        0.1
+      );
+      // Delicate wispy forehead bangs hanging cleanly down to top of glasses rim
+      addHairLock(
+        [
+          [s * 0.03, 0.62, 0.36],
+          [s * 0.12, 0.44, 0.62],
+          [s * 0.18, 0.22, 0.64],
+          [s * 0.15, 0.1, 0.62],
+        ],
+        0.095,
+        0.055
+      );
+      addHairLock(
+        [
+          [s * 0.14, 0.58, 0.4],
+          [s * 0.3, 0.38, 0.6],
+          [s * 0.36, 0.14, 0.6],
+        ],
+        0.11,
+        0.06
+      );
+      // Fluffy outer cheek / temple side volume
+      addHairLock(
+        [
+          [s * 0.12, 0.7, 0.0],
+          [s * 0.58, 0.64, 0.14],
+          [s * 0.79, 0.3, 0.16],
+          [s * 0.74, -0.04, 0.18],
+        ],
+        0.26,
+        0.15
+      );
+      addHairLock(
+        [
+          [s * 0.14, 0.68, -0.14],
+          [s * 0.62, 0.56, -0.16],
+          [s * 0.78, 0.2, -0.18],
+          [s * 0.68, -0.16, -0.12],
+        ],
+        0.24,
+        0.14
+      );
+      // Sideburn lock hugging behind glasses temple
+      addHairLock(
+        [
+          [s * 0.56, 0.3, 0.24],
+          [s * 0.64, 0.06, 0.22],
+          [s * 0.6, -0.22, 0.18],
+        ],
+        0.12,
+        0.065,
+        true
+      );
+    });
 
-    // ================= INTERACTIVE DRAG & HOVER CONTROLS =================
+    // Center wispy hairline bang right between the two halves
+    addHairLock(
+      [
+        [0.0, 0.6, 0.38],
+        [0.02, 0.38, 0.64],
+        [-0.02, 0.13, 0.63],
+      ],
+      0.075,
+      0.045
+    );
+
+    // Feathered Layered Back Hair (matching back photo: voluminous crown + pointed nape tips!)
+    const backAngles = [-0.95, -0.68, -0.42, -0.18, 0.05, 0.28, 0.55, 0.82];
+    backAngles.forEach((ang, idx) => {
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+      const tipDrop = -0.58 - (1 - Math.abs(ang)) * 0.18; // longer feathered V-tips in center back!
+
+      // Outer voluminous back layer
+      addHairLock(
+        [
+          [sinA * 0.18, 0.68, -cosA * 0.14],
+          [sinA * 0.64, 0.54, -cosA * 0.58],
+          [sinA * 0.74, 0.12, -cosA * 0.74],
+          [sinA * 0.62, tipDrop + 0.12, -cosA * 0.64],
+        ],
+        0.22,
+        0.13,
+        idx % 2 === 1
+      );
+
+      // Lower feathered nape spikes extending over shoulders (just like back photo!)
+      addHairLock(
+        [
+          [sinA * 0.48, 0.18, -cosA * 0.6],
+          [sinA * 0.56, -0.18, -cosA * 0.64],
+          [sinA * 0.5, tipDrop, -cosA * 0.56],
+        ],
+        0.14,
+        0.075,
+        idx % 2 === 0
+      );
+    });
+
+    // ================= INTERACTIVE 360° DRAG & SMOOTH ANIMATION =================
     let isPointerDown = false;
     let prevX = 0;
     let prevY = 0;
-    let targetRotY = -0.22;
-    let targetRotX = 0.04;
-    let currentRotY = -0.22;
-    let currentRotX = 0.04;
+    let currentRotY = targetRotYRef.current;
+    let currentRotX = targetRotXRef.current;
     let hoverOffsetX = 0;
     let hoverOffsetY = 0;
-    let lastResetCount = resetTriggerRef.current;
 
     const domEl = renderer.domElement;
 
@@ -933,8 +968,8 @@ export function DeveloperAvatar3D() {
 
     const onPointerMove = (e: PointerEvent) => {
       const rect = domEl.getBoundingClientRect();
-      hoverOffsetX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.28;
-      hoverOffsetY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.14;
+      hoverOffsetX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.18;
+      hoverOffsetY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.08;
 
       if (!isPointerDown) return;
       const dx = e.clientX - prevX;
@@ -942,8 +977,11 @@ export function DeveloperAvatar3D() {
       prevX = e.clientX;
       prevY = e.clientY;
 
-      targetRotY += dx * 0.011;
-      targetRotX = Math.max(-0.35, Math.min(0.4, targetRotX + dy * 0.006));
+      targetRotYRef.current += dx * 0.012;
+      targetRotXRef.current = Math.max(
+        -0.32,
+        Math.min(0.35, targetRotXRef.current + dy * 0.006)
+      );
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -965,7 +1003,6 @@ export function DeveloperAvatar3D() {
     domEl.addEventListener("pointercancel", onPointerUp);
     domEl.addEventListener("pointerleave", onPointerLeave);
 
-    // ResizeObserver for crisp responsive canvas
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = entry.contentRect.width;
@@ -979,7 +1016,6 @@ export function DeveloperAvatar3D() {
     });
     resizeObserver.observe(container);
 
-    // Animation Loop
     const clock = new THREE.Clock();
     let frameId = 0;
 
@@ -987,52 +1023,25 @@ export function DeveloperAvatar3D() {
       frameId = requestAnimationFrame(animate);
       const t = clock.getElapsedTime();
 
-      if (resetTriggerRef.current !== lastResetCount) {
-        lastResetCount = resetTriggerRef.current;
-        targetRotY = -0.22;
-        targetRotX = 0.04;
+      if (!isPointerDown && autoSpinRef.current) {
+        targetRotYRef.current += 0.0038;
       }
 
-      // Gentle auto-drift when not dragging
-      if (!isPointerDown) {
-        targetRotY += 0.0022;
-      }
-
-      currentRotY += (targetRotY + hoverOffsetX - currentRotY) * 0.08;
-      currentRotX += (targetRotX + hoverOffsetY - currentRotX) * 0.08;
+      currentRotY +=
+        (targetRotYRef.current + hoverOffsetX - currentRotY) * 0.09;
+      currentRotX +=
+        (targetRotXRef.current + hoverOffsetY - currentRotX) * 0.09;
 
       turntable.rotation.y = currentRotY;
       turntable.rotation.x = currentRotX;
 
-      // Subtle living character idle animation
-      avatar.position.y = 0.05 + Math.sin(t * 2.1) * 0.045;
-      headGroup.rotation.y = Math.sin(t * 1.15) * 0.09;
-      headGroup.rotation.z = Math.sin(t * 0.9) * 0.025;
-      leftArmPivot.rotation.x = Math.sin(t * 2.1) * 0.07;
-      rightArmPivot.rotation.x = -Math.sin(t * 2.1) * 0.07;
-
-      // Toggle 3D mode props cleanly
-      const isRoblox = modeRef.current === "roblox";
-      robloxPropsGroup.visible = isRoblox;
-      webPropsGroup.visible = !isRoblox;
-
-      if (isRoblox) {
-        block1.position.y = 1.55 + Math.sin(t * 2.0) * 0.14;
-        block1.rotation.y = t * 0.7;
-        block1.rotation.x = Math.sin(t * 0.9) * 0.25;
-
-        block2.position.y = 1.85 + Math.cos(t * 1.7) * 0.12;
-        block2.rotation.y = -t * 0.6;
-
-        block3.position.y = -0.35 + Math.sin(t * 2.4 + 1) * 0.12;
-        block3.rotation.y = t * 0.5;
-      } else {
-        webCard1.position.y = 1.5 + Math.sin(t * 1.9) * 0.12;
-        webCard2.position.y = 1.65 + Math.cos(t * 1.6) * 0.12;
-        wireCube.rotation.x = t * 0.7;
-        wireCube.rotation.y = t * 0.9;
-        wireCube.position.y = -0.2 + Math.sin(t * 2.2) * 0.12;
-      }
+      // Subtle authentic Roblox idle breathing (keeps feet firmly planted on ground!)
+      headGroup.rotation.y = Math.sin(t * 1.1) * 0.055;
+      headGroup.rotation.z = Math.sin(t * 0.85) * 0.018;
+      leftArmPivot.rotation.x = Math.sin(t * 1.8) * 0.045;
+      rightArmPivot.rotation.x = -Math.sin(t * 1.8) * 0.045;
+      leftArmPivot.rotation.z = 0.025 + Math.sin(t * 1.4) * 0.01;
+      rightArmPivot.rotation.z = -0.025 - Math.sin(t * 1.4) * 0.01;
 
       renderer.render(scene, camera);
     };
@@ -1048,12 +1057,15 @@ export function DeveloperAvatar3D() {
       domEl.removeEventListener("pointercancel", onPointerUp);
       domEl.removeEventListener("pointerleave", onPointerLeave);
 
-      faceTex.dispose();
-      plaidTex.dispose();
       torsoFrontTex.dispose();
-      denimTex.dispose();
+      torsoBackTex.dispose();
+      sleeveTex.dispose();
+      denimFrontTex.dispose();
+      denimBackTex.dispose();
+      faceDecalTex.dispose();
+      hairTex.dispose();
       bandanaTex.dispose();
-      baseplateTex.dispose();
+      contactShadowTex.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -1072,10 +1084,10 @@ export function DeveloperAvatar3D() {
 
   return (
     <div className="relative overflow-hidden rounded-[2rem] border border-[#26282e] bg-[#141519] shadow-[0_30px_90px_rgba(0,0,0,0.65)]">
-      {/* Subtle studio top spotlight */}
+      {/* Soft architectural studio lighting gradient */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_15%,rgba(229,169,60,0.12),transparent_58%),radial-gradient(circle_at_50%_100%,rgba(255,255,255,0.04),transparent_50%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(244,242,238,0.07),transparent_58%),linear-gradient(180deg,#1a1c22_0%,#121317_70%,#0f1014_100%)]"
       />
 
       {/* Top HUD bar */}
@@ -1083,68 +1095,84 @@ export function DeveloperAvatar3D() {
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-[#25D366]" />
           <span className="font-mono text-[11px] font-medium tracking-wide text-[#d4d2cd]">
-            DEV AVATAR 3D • INTERACTIVE
+            DEVELOPER AVATAR 3D • R6 STUDIO
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            resetTriggerRef.current += 1;
-          }}
-          title="Reset sudut kamera 3D"
-          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
-        >
-          <RotateCcw className="h-3 w-3" />
-          Reset
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleAutoSpin}
+            title={autoSpin ? "Jeda putaran otomatis" : "Aktifkan putaran otomatis"}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+          >
+            {autoSpin ? (
+              <>
+                <Pause className="h-3 w-3" />
+                Putar
+              </>
+            ) : (
+              <>
+                <Play className="h-3 w-3" />
+                Putar
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={resetCamera}
+            title="Reset sudut kamera 3D"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Reset
+          </button>
+        </div>
       </div>
 
       {/* WebGL 3D Canvas Container */}
       <div
         ref={mountRef}
-        className={`relative h-[380px] w-full select-none sm:h-[430px] ${
+        className={`relative h-[400px] w-full select-none sm:h-[445px] ${
           isDragging ? "cursor-grabbing" : "cursor-grab"
         }`}
       />
 
-      {/* Floating drag instruction pill */}
-      <div className="pointer-events-none absolute right-4 bottom-20 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0d0e11]/85 px-3 py-1 font-mono text-[10px] text-zinc-300 backdrop-blur-md">
+      {/* Subtle drag hint pill */}
+      <div className="pointer-events-none absolute right-4 bottom-[68px] z-10 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0d0e11]/85 px-3 py-1 font-mono text-[10px] text-zinc-300 backdrop-blur-md">
         <Move3d className="h-3.5 w-3.5 text-[#E5A93C]" />
-        Drag untuk putar 360°
+        Drag 360°
       </div>
 
-      {/* Bottom Interactive Mode Switcher */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] bg-[#101114]/90 px-4 py-3">
+      {/* Bottom Interactive View Switcher (Depan / Belakang) */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] bg-[#101114]/92 px-4 py-3">
         <div className="flex rounded-xl border border-white/10 bg-black/40 p-1">
           <button
             type="button"
-            onClick={() => setMode("roblox")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              mode === "roblox"
-                ? "bg-[#F4F2EE] text-[#0D0E10]"
+            onClick={() => jumpToView("front")}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeView === "front" && !autoSpin
+                ? "bg-[#F4F2EE] text-[#0C0D10]"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <Boxes className="h-3.5 w-3.5" />
-            Mode Map Roblox
+            Tampak Depan
           </button>
           <button
             type="button"
-            onClick={() => setMode("web")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              mode === "web"
-                ? "bg-[#F4F2EE] text-[#0D0E10]"
+            onClick={() => jumpToView("back")}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeView === "back" && !autoSpin
+                ? "bg-[#F4F2EE] text-[#0C0D10]"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <Code2 className="h-3.5 w-3.5" />
-            Mode Web Dev
+            Tampak Belakang
           </button>
         </div>
 
         <span className="font-mono text-[11px] text-[#E5A93C]">
-          {mode === "roblox" ? "Roblox Studio Builder" : "Next.js Developer"}
+          Roblox Builder & Web Dev
         </span>
       </div>
     </div>
